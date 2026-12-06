@@ -262,11 +262,11 @@ test("dependency metadata uses one pinned pnpm lockfile", () => {
   const packageJson = JSON.parse(read("package.json"));
   const lockfile = read("pnpm-lock.yaml");
 
-  assert.equal(packageJson.devDependencies.wrangler, "4.152.0");
+  assert.equal(packageJson.devDependencies.wrangler, "4.171.0");
   assert.equal(packageJson.packageManager, "pnpm@10.26.0");
   assert.equal(packageJson.pnpm.overrides.undici, "7.30.1");
-  assert.match(lockfile, /specifier: 4\.152\.0/);
-  assert.match(lockfile, /version: 4\.152\.0/);
+  assert.match(lockfile, /specifier: 4\.171\.0/);
+  assert.match(lockfile, /version: 4\.171\.0/);
   assert.match(lockfile, /undici: 7\.30\.1/);
   assert.match(lockfile, /undici@7\.30\.1/);
   assert.equal(existsSync(new URL("package-lock.json", root)), false);
