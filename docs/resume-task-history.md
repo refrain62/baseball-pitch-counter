@@ -68,6 +68,16 @@
 - リリースPR: [#20](https://github.com/refrain62/baseball-pitch-counter/pull/20)（`main` へ統合、マージコミット `1be71ed8edd9`）
 - 本番確認: `https://baseball-pitch-counter.refrain62.workers.dev/counter/` が200を返し、更新済みJavaScriptとHSTS、CSP、nosniff、X-Frame-Optionsを配信していることを確認。
 
+## 2026-12-06 週次セキュリティ点検
+
+- 対象: `origin/develop`（`b521acb`）と未マージPR #22 / #24。既存PRと重複する変更は行っていない。
+- 依存監査: `pnpm audit --audit-level high` で、WranglerからMiniflareを介して解決される `ws 8.21.0` にHigh脆弱性 `GHSA-37g9-w4hg-h9qr` を1件確認した。
+- 対応: Wranglerを `4.152.0` から `4.171.0` へ更新し、推移依存の `ws` を修正版 `8.23.1` へ更新した。実装PRは [#25](https://github.com/refrain62/baseball-pitch-counter/pull/25) とし、週次点検ではマージ・デプロイしていない。
+- 静的確認: 保存データ境界、DOM更新、Service Workerの取得・キャッシュ範囲、セキュリティヘッダー、依存メタデータを確認した。Service Workerのキャッシュ名前空間は既存Draft PR #22の対象として重複対応していない。
+- 検証: 対応後の `pnpm audit --audit-level high` は既知脆弱性なし、`pnpm test` は7件成功、`pnpm build` と `git diff --check` は成功。Workers Buildsも成功した。
+- HTTP確認: developスナップショットのローカル応答が200を返し、CSP、HSTS、nosniff、X-Frame-Options、Referrer-Policy、COOP、CORP、Permissions-Policyを配信することを確認した。
+- 制約: 利用可能なブラウザがなかったため、今回のブラウザE2Eは未実施。既存の自動回帰テストとHTTP確認を実施し、ブラウザE2Eとは区別して記録した。
+
 ## 2026-10-26 週次セキュリティ点検
 
 - 結果: Critical / High / Mediumの指摘なし。依存関係、入力、DOM、保存データ、Service Worker、キャッシュ、HTTPヘッダー、外部通信を確認。
