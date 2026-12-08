@@ -296,6 +296,8 @@ button{cursor:pointer}
   font-size:inherit;
 }
 .change-player-button .change-player-icon{color:#67caff}
+.side-b .change-player-button,.side-b .undo-button{border-color:rgba(255,117,139,.56);background:linear-gradient(180deg,rgba(108,29,47,.72),rgba(56,15,27,.84));box-shadow:inset 0 1px 0 rgba(255,255,255,.04),0 0 16px rgba(255,55,86,.08)}
+.side-b .change-player-button .change-player-icon,.side-b .undo-button>span:first-child{color:#ff8296}
 .player-change-confirm{background:#1979ad}
 .lap-history{
   min-height:0;
@@ -314,9 +316,9 @@ summary.pitcher-section-heading::-webkit-details-marker{display:none}
 .pitcher-history-hint{color:#9cb9d0;font-size:10px;font-weight:800;white-space:nowrap}
 .pitcher-section-heading .current-pitcher-badge,.pitcher-section-heading .pitcher-history-hint{grid-column:2;grid-row:2;justify-self:end}
 .pitcher-history-overflow-note{margin:0;color:#aabed1;font-size:10px;line-height:1.4}
-.inning-chip-list{display:flex;flex-wrap:nowrap;gap:5px;min-width:0;overflow-x:auto;padding:2px 2px 5px;scrollbar-width:thin}
+.inning-chip-list{display:grid;grid-template-columns:minmax(0,1fr);gap:5px;min-width:0;padding:2px 2px 5px}
 .inning-chip{
-  flex:0 0 82px;min-height:36px;padding:5px 6px;display:flex;align-items:center;justify-content:space-between;gap:4px;
+  width:100%;min-width:0;min-height:36px;padding:5px 6px;display:flex;align-items:center;justify-content:space-between;gap:4px;
   border:1px solid rgba(104,174,218,.36);border-radius:9px;background:rgba(8,31,51,.8);color:#a9c5dc;text-align:left;
 }
 .side-b .inning-chip{border-color:rgba(222,95,118,.38);background:rgba(49,17,29,.68)}
@@ -338,12 +340,13 @@ summary.pitcher-section-heading::-webkit-details-marker{display:none}
 .undo-button{
   min-height:68px;
   margin-top:28px;
-  border:1px solid rgba(142,176,216,.55);
-  background:linear-gradient(180deg,#203047,#111d2c);
+  border:1px solid rgba(111,195,255,.55);
+  background:linear-gradient(180deg,rgba(20,66,96,.72),rgba(9,34,55,.82));
   color:#fff;
   box-shadow:inset 0 1px 0 rgba(255,255,255,.05);
   font-size:clamp(18px,2.9vw,26px)
 }
+.undo-button>span:first-child{color:#67caff}
 .reset-button{
   min-height:60px;
   margin-top:18px;
@@ -888,7 +891,7 @@ summary.pitcher-section-heading::-webkit-details-marker{display:none}
     font-size:13px
   }
   .lap-history{margin-top:8px;gap:5px}.pitcher-section{gap:5px;margin-top:7px;padding-top:7px}.pitcher-section-heading{gap:4px 6px}.pitcher-section-heading .lap-player{font-size:12px}.pitcher-section-heading .lap-count{font-size:14px}.current-pitcher-badge{min-height:20px;padding:2px 5px;font-size:10px}.pitcher-history-hint{font-size:10px}
-  .inning-chip-list{gap:4px;padding-bottom:4px}.inning-chip{flex-basis:74px;min-height:36px;padding:5px 6px;border-radius:8px}.inning-chip span{font-size:10px}.inning-chip strong{font-size:12px}
+  .inning-chip-list{gap:4px;padding-bottom:4px}.inning-chip{min-height:36px;padding:5px 6px;border-radius:8px}.inning-chip span{font-size:10px}.inning-chip strong{font-size:12px}
   .pitcher-edit-fields{padding:2px 0}.pitcher-edit-row{grid-template-columns:minmax(48px,1fr) minmax(190px,1fr);gap:4px}.pitcher-edit-row label{font-size:13px}.pitcher-edit-controls{grid-template-columns:56px minmax(0,1fr) 56px;gap:6px}.pitcher-edit-controls input{min-height:50px;padding:7px 2px;font-size:16px}
 
   .reset-button{
