@@ -77,6 +77,7 @@
 - 検証: 対応後の `pnpm audit --audit-level high` は既知脆弱性なし、`pnpm test` は7件成功、`pnpm build` と `git diff --check` は成功。Workers Buildsも成功した。
 - HTTP確認: developスナップショットのローカル応答が200を返し、CSP、HSTS、nosniff、X-Frame-Options、Referrer-Policy、COOP、CORP、Permissions-Policyを配信することを確認した。
 - 制約: 利用可能なブラウザがなかったため、今回のブラウザE2Eは未実施。既存の自動回帰テストとHTTP確認を実施し、ブラウザE2Eとは区別して記録した。
+- 本番反映: リリースPR [#28](https://github.com/refrain62/baseball-pitch-counter/pull/28) を `main` へ統合（マージコミット `30296692cea08ee367629e28d56492004469c022`）。Workers Builds成功後、本番URLが200を返し、主要セキュリティヘッダーと名前付きキャッシュだけを参照する更新済みService Workerの配信を確認した。
 
 ## 2026-10-26 週次セキュリティ点検
 
