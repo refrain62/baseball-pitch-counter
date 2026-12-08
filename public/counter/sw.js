@@ -1,12 +1,12 @@
 "use strict";
 
 const CACHE_NAME =
-  "pitch-counter-shell-v60";
+  "pitch-counter-shell-v61";
 
 const APP_SHELL = [
   "/counter/",
 
-  "/counter/counter.css?v=54",
+  "/counter/counter.css?v=55",
   "/counter/counter.js?v=49",
 
   "/counter/manifest.webmanifest",
@@ -88,6 +88,11 @@ async function cacheResponse(request, response) {
   } catch (error) {
     console.warn("SW cache update failed", error);
   }
+}
+
+async function matchCached(request) {
+  const cache = await caches.open(CACHE_NAME);
+  return cache.match(request);
 }
 
 /* ==================================================
@@ -188,7 +193,7 @@ self.addEventListener(
           })
           .catch(async () => {
             const cached =
-              await caches.match(
+              await matchCached(
                 "/counter/"
               );
 
@@ -218,8 +223,7 @@ self.addEventListener(
       fetch 失敗を未処理の Promise reject にしない。
     */
     event.respondWith(
-      caches
-        .match(request)
+      matchCached(request)
         .then(
           async (cached) => {
             if (cached) {
