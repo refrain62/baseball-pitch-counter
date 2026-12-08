@@ -53,7 +53,7 @@
 
 ## SEC-001 依存関係とブラウザ保存境界の強化
 
-- 状態: 実装完了。実装PR #17はDraftでレビュー待ち。
+- 状態: 完了。実装PR #17とリリースPR #20は統合済みで、本番反映を確認。
 - 対応範囲: Wranglerと推移依存の既知High脆弱性、パッケージ管理の再現性、破損・改変された `localStorage` による初期化停止、Service Workerの不要な応答キャッシュ、CSPとHTTPS強制。
 - 依存関係: Wranglerを `4.152.0` へ更新し、上流の完全一致依存に残る `undici` をpnpm overrideで修正版 `7.30.1` へ固定。`pnpm@10.26.0` と `pnpm-lock.yaml` に統一。
 - ブラウザ境界: 保存データをサイズ・既知フィールド・文字列長・数値型で検証し、Service Workerの対象を列挙済みURLへ限定。HSTSと `script-src-attr 'none'` を追加。
@@ -63,5 +63,37 @@
 - HTTPヘッダー確認: ローカル配信の実応答でHSTS、CSP、COOP、CORP、Permissions-Policy、nosniff、X-Frame-Options、Referrer-Policyを確認。
 - 制約: 悪性 `localStorage` のブラウザ直接注入はIABの書込み制約により未実施。Node VMを使った回帰テストで、オブジェクトの暗黙数値変換を拒否して初期化が継続することを確認。
 - 実装コミット: `37fff6b`（`feature/security-hardening`）
-- 実装PR: [#17](https://github.com/refrain62/baseball-pitch-counter/pull/17)（Draft、`develop` 向け）
-- 作業記録PR: [#18](https://github.com/refrain62/baseball-pitch-counter/pull/18)（`develop` 向け）
+- 実装PR: [#17](https://github.com/refrain62/baseball-pitch-counter/pull/17)（`develop` へ統合、マージコミット `d47cfcaf9c6d`）
+- 作業記録PR: [#18](https://github.com/refrain62/baseball-pitch-counter/pull/18)、ブラウザ検証記録PR: [#19](https://github.com/refrain62/baseball-pitch-counter/pull/19)（ともに `develop` へ統合）
+- リリースPR: [#20](https://github.com/refrain62/baseball-pitch-counter/pull/20)（`main` へ統合、マージコミット `1be71ed8edd9`）
+- 本番確認: `https://baseball-pitch-counter.refrain62.workers.dev/counter/` が200を返し、更新済みJavaScriptとHSTS、CSP、nosniff、X-Frame-Optionsを配信していることを確認。
+
+## 2026-12-06 週次セキュリティ点検
+
+- 対象: `origin/develop`（`b521acb`）と未マージPR #22 / #24。既存PRと重複する変更は行っていない。
+- 依存監査: `pnpm audit --audit-level high` で、WranglerからMiniflareを介して解決される `ws 8.21.0` にHigh脆弱性 `GHSA-37g9-w4hg-h9qr` を1件確認した。
+- 対応: Wranglerを `4.152.0` から `4.171.0` へ更新し、推移依存の `ws` を修正版 `8.23.1` へ更新した。実装PRは [#25](https://github.com/refrain62/baseball-pitch-counter/pull/25) とし、週次点検ではマージ・デプロイしていない。
+- 静的確認: 保存データ境界、DOM更新、Service Workerの取得・キャッシュ範囲、セキュリティヘッダー、依存メタデータを確認した。Service Workerのキャッシュ名前空間は既存Draft PR #22の対象として重複対応していない。
+- 検証: 対応後の `pnpm audit --audit-level high` は既知脆弱性なし、`pnpm test` は7件成功、`pnpm build` と `git diff --check` は成功。Workers Buildsも成功した。
+- HTTP確認: developスナップショットのローカル応答が200を返し、CSP、HSTS、nosniff、X-Frame-Options、Referrer-Policy、COOP、CORP、Permissions-Policyを配信することを確認した。
+- 制約: 利用可能なブラウザがなかったため、今回のブラウザE2Eは未実施。既存の自動回帰テストとHTTP確認を実施し、ブラウザE2Eとは区別して記録した。
+
+## 2026-10-26 週次セキュリティ点検
+
+- 結果: Critical / High / Mediumの指摘なし。依存関係、入力、DOM、保存データ、Service Worker、キャッシュ、HTTPヘッダー、外部通信を確認。
+- 依存・自動検証: `pnpm audit --audit-level high` は既知脆弱性なし。`pnpm test` は7件成功、`pnpm build` と `git diff --check` は成功。
+- 発見事項: Service Workerがoffline応答をCacheStorage全体から検索し、別名キャッシュの同一URL応答を採用する余地があるLow問題を確認。参照を現行 `CACHE_NAME` へ限定し、別名cache poisonの拒否と同名cache hitを実行テストへ追加。
+- 敵対的レビュー: 修正後にCritical / High / Mediumの未解消指摘なし。既存キャッシュ内容を変えないためcache version v59の維持は妥当と確認。
+- ブラウザ確認: online/offlineで加算、戻す、回変更、訂正、投手交代・履歴、名称、再読込復元、共有QR、インストール導線を確認。修正後もoffline表示・加算・再読込復元に成功し、consoleのerror / warnなし。
+- 実装コミット: `ddf9942`（`feature/sw-cache-namespace`）
+- 実装PR: [#22](https://github.com/refrain62/baseball-pitch-counter/pull/22)（Draft、`develop` 向け。週次点検ではマージ・本番反映しない）
+- 継続改善: リポジトリ内CI workflowの追加と、LPのinline JSON-LDと厳格CSPの整合確認は別タスク候補。今回の再現脆弱性には含めない。
+
+## 2026-11-09 週次セキュリティ点検
+
+- 状態: 自動検証は完了。指定レビューモデルとブラウザ実行環境が利用できず、独立ペアレビューとブラウザE2Eは未実施。
+- 重複確認: 未マージはService Workerのキャッシュ参照範囲を限定するDraft PR #22のみ。前回レビュー後から実装差分はなく、`develop` 側の変更は点検記録だけ。
+- 依存・自動検証: `pnpm audit --audit-level high` は既知脆弱性なし。`pnpm test` は7件成功、`pnpm build` は成功。Wrangler `4.158.0` の更新通知はあるが、現行 `4.152.0` に既知High脆弱性は検出されていない。
+- PR状態: Draft PR [#22](https://github.com/refrain62/baseball-pitch-counter/pull/22) はCLEAN / MERGEABLE、Workers Builds成功。週次点検ではマージ・本番反映しない。
+- HTTP確認: Wranglerローカル配信の `/counter/` が200を返し、HSTS、CSP、COOP、CORP、Permissions-Policy、nosniff、X-Frame-Options、Referrer-Policyを確認。
+- 未実施理由: 実装・テスト担当に指定された `gpt-5.6-luna` が利用可能モデル一覧になく、代替モデルを選択しなかった。IABブラウザも利用できなかった。
