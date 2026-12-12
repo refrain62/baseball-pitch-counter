@@ -51,6 +51,13 @@
 - 本番デプロイ済み（Worker version `39b7d047-31c2-43fa-9b4a-07bb752d5f9c`）。
 - 作業記録PR: [#14](https://github.com/refrain62/baseball-pitch-counter/pull/14)（`develop` へ統合、マージコミット `cf5a5d589f9f`）。
 
+### 操作ボタンの配色統一と回別履歴の縦表示
+
+- 1塁側は青、3塁側は赤で「1球戻す」と「選手交代」の配色を統一し、回別投球チップは横スクロールせず1行ずつ縦に表示する。
+- CSS参照をv55、Service Workerキャッシュをv61へ更新した。
+- 実装PR [#29](https://github.com/refrain62/baseball-pitch-counter/pull/29) を `develop` へ統合し、リリースPR [#31](https://github.com/refrain62/baseball-pitch-counter/pull/31) で `main` へ反映済み。
+- 主作業ツリーに残る同内容のCSS／HTML差分は#29と一致するため再実装しない。Service Worker差分はキャッシュ参照範囲修正前の内容を含むため移植しない。
+
 ## SEC-001 依存関係とブラウザ保存境界の強化
 
 - 状態: 完了。実装PR #17とリリースPR #20は統合済みで、本番反映を確認。
@@ -78,6 +85,15 @@
 - HTTP確認: developスナップショットのローカル応答が200を返し、CSP、HSTS、nosniff、X-Frame-Options、Referrer-Policy、COOP、CORP、Permissions-Policyを配信することを確認した。
 - 制約: 利用可能なブラウザがなかったため、今回のブラウザE2Eは未実施。既存の自動回帰テストとHTTP確認を実施し、ブラウザE2Eとは区別して記録した。
 - 本番反映: リリースPR [#28](https://github.com/refrain62/baseball-pitch-counter/pull/28) を `main` へ統合（マージコミット `30296692cea08ee367629e28d56492004469c022`）。Workers Builds成功後、本番URLが200を返し、主要セキュリティヘッダーと名前付きキャッシュだけを参照する更新済みService Workerの配信を確認した。
+
+## 2026-12-12 週次セキュリティ点検
+
+- 対象: `origin/develop`（`f64ea9f`）。未マージはService Workerキャッシュ戦略のテスト修正Draft PR #32のみで、既存UI変更との重複実装は行っていない。
+- 依存監査: `pnpm audit --audit-level high` は既知脆弱性なし。`pnpm build` と主要HTTPセキュリティヘッダーの確認は成功した。
+- 発見事項: PR #29でService Workerの `CACHE_NAME` をv61へ更新した一方、回帰テストがv59を固定参照していたため、`pnpm test` が6/7件成功・1件失敗となった。テストがService Workerソースの現行キャッシュ名を参照する最小修正をDraft PR [#32](https://github.com/refrain62/baseball-pitch-counter/pull/32) として分離し、修正後は7/7件、`pnpm build`、`git diff --check`、Workers Buildsが成功した。
+- 敵対的レビュー: PR #32はテスト1ファイルだけの変更で、本体動作を変更せず将来のキャッシュversion更新にも追随することを確認。Critical / High / Medium / Lowの未解消指摘なし。
+- ブラウザ確認: onlineで左右の増減、5回への変更、球数訂正、投手交代・履歴、チーム名と再読込復元、共有QR、インストール導線を確認。サーバー停止後も画面表示、左右加算、再読込後の保持に成功し、consoleのerror / warnなし。
+- HTTP確認: ローカル配信が200を返し、CSP、HSTS、nosniff、X-Frame-Options、Referrer-Policy、COOP、CORP、Permissions-Policyを配信することを確認した。
 
 ## 2026-10-26 週次セキュリティ点検
 
