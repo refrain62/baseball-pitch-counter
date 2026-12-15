@@ -111,10 +111,14 @@ test("service worker caches only the declared shell and same path responses", ()
 
 test("service worker does not let an asset navigation replace the app shell", async () => {
   const serviceWorker = read("public/counter/sw.js");
+  const cacheName = serviceWorker.match(
+    /const CACHE_NAME\s*=\s*["']([^"']+)["'];/
+  )?.[1];
+  assert.ok(cacheName);
   const handlers = {};
   const cachedRequests = [];
   const cacheEntries = new Map([
-    ["pitch-counter-shell-v59", new Map()],
+    [cacheName, new Map()],
     [
       "other-cache",
       new Map([
@@ -130,11 +134,11 @@ test("service worker does not let an asset navigation replace the app shell", as
     typeof request === "string" ? request : request.url;
   const namedCache = {
     match: async (request) =>
-      cacheEntries.get("pitch-counter-shell-v59").get(cacheKey(request)) || null,
+      cacheEntries.get(cacheName).get(cacheKey(request)) || null,
     put: async (request, response) => {
       const key = cacheKey(request);
       cachedRequests.push(key);
-      cacheEntries.get("pitch-counter-shell-v59").set(key, response);
+      cacheEntries.get(cacheName).set(key, response);
     }
   };
   const otherCache = {
@@ -146,7 +150,7 @@ test("service worker does not let an asset navigation replace the app shell", as
       throw new Error("global CacheStorage.match must not be used");
     },
     open: async (name) =>
-      name === "pitch-counter-shell-v59" ? namedCache : otherCache,
+      name === cacheName ? namedCache : otherCache,
     keys: async () => [],
     delete: async () => true
   };
@@ -234,7 +238,7 @@ test("service worker does not let an asset navigation replace the app shell", as
   assert.deepEqual(cachedRequests, ["/counter/"]);
 
   cacheEntries
-    .get("pitch-counter-shell-v59")
+    .get(cacheName)
     .set(
       "https://example.test/counter/counter.js?v=49",
       new Response("trusted-cache")
