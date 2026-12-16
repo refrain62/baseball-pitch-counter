@@ -7,7 +7,12 @@ const MAX_PITCHERS = 100;
 // 通常の履歴上限とは分け、破損した保存データによる巨大ループを防ぐ。
 const MAX_SAVED_PITCHERS = 1000;
 const MAX_ARCHIVED_PITCHERS = MAX_SAVED_PITCHERS - MAX_PITCHERS;
+const MAX_PLAYER_REGISTRY = 1000;
+const MAX_SAVED_GAMES = 100;
 const MAX_NAME_LENGTH = 12;
+const MAX_GAME_MEMO_LENGTH = 500;
+const MAX_SCORE = 9999;
+const MAX_PLAYER_ID_SEQUENCE = 1_000_000_000;
 // localStorage の破損データを JSON.parse する前に入力サイズを制限する。
 const MAX_SAVED_STATE_LENGTH = 2_000_000;
 const $ = (id) => document.getElementById(id);
@@ -36,9 +41,18 @@ let state = {
   currentPitcherA: null,
   currentPitcherB: null,
   pitcherNamesA: null,
-  pitcherNamesB: null
+  pitcherNamesB: null,
+  pitcherPlayerIdsA: null,
+  pitcherPlayerIdsB: null,
+  playerRegistry: null,
+  playerRegistrySequence: 0,
+  gameMeta: null,
+  activeGameId: null,
+  savedGames: []
 };
 let stateNeedsMigration = false;
+let stateLoadedFromStorage = false;
+let stateDataWarning = "";
 
 function normalizeName(value, fallback) {
   if (typeof value !== "string") {
@@ -72,6 +86,7 @@ try {
   }
 
   if (saved && typeof saved === "object" && !Array.isArray(saved)) {
+    stateLoadedFromStorage = true;
     const savedInning = toNumber(saved.inning);
     stateNeedsMigration = stateNeedsMigration ||
       !Array.isArray(saved.unassignedA) ||
@@ -166,6 +181,7 @@ function normalizeSide(side) {
   const overflowKey = "overflow" + side;
   const pitcherIdsKey = "pitcherIds" + side;
   const pitcherNamesKey = "pitcherNames" + side;
+  const pitcherPlayerIdsKey = "pitcherPlayerIds" + side;
   const sourceLaps = Array.isArray(state[lapsKey]) ? state[lapsKey] : [];
   const sourceUnassigned = Array.isArray(state[unassignedKey])
     ? state[unassignedKey]
@@ -209,6 +225,13 @@ function normalizeSide(side) {
     retainedStart,
     Math.min(sourcePlayerCount, sourceNames.length)
   );
+  const sourcePlayerIds = Array.isArray(state[pitcherPlayerIdsKey])
+    ? state[pitcherPlayerIdsKey]
+    : [];
+  const rawPitcherPlayerIds = sourcePlayerIds.slice(
+    retainedStart,
+    Math.min(sourcePlayerCount, sourcePlayerIds.length)
+  );
   const overflowCount = Math.max(0, playerCount - MAX_PITCHERS);
   const discardedCount = Math.max(0, sourcePlayerCount - playerCount);
   const previousOverflow = state[overflowKey] && typeof state[overflowKey] === "object"
@@ -223,7 +246,8 @@ function normalizeSide(side) {
       unassigned: rawUnassigned.slice(0, overflowCount),
       innings: rawInnings.slice(0, overflowCount),
       pitcherIds: rawPitcherIds.slice(0, overflowCount),
-      pitcherNames: rawPitcherNames.slice(0, overflowCount)
+      pitcherNames: rawPitcherNames.slice(0, overflowCount),
+      pitcherPlayerIds: rawPitcherPlayerIds.slice(0, overflowCount)
     };
     rawLaps = rawLaps.slice(overflowCount, playerCount - 1);
     rawUnassigned = rawUnassigned.slice(overflowCount, playerCount);
@@ -268,6 +292,9 @@ function normalizeSide(side) {
         : [],
       pitcherNames: Array.isArray(previousOverflow.pitcherNames)
         ? previousOverflow.pitcherNames.slice(previousStart)
+        : [],
+      pitcherPlayerIds: Array.isArray(previousOverflow.pitcherPlayerIds)
+        ? previousOverflow.pitcherPlayerIds.slice(previousStart)
         : []
     };
 
@@ -315,6 +342,10 @@ function normalizeSide(side) {
     overflowCount + Math.min(playerCount, MAX_PITCHERS)
   );
   state[pitcherNamesKey] = rawPitcherNames.slice(
+    overflowCount,
+    overflowCount + Math.min(playerCount, MAX_PITCHERS)
+  );
+  state[pitcherPlayerIdsKey] = rawPitcherPlayerIds.slice(
     overflowCount,
     overflowCount + Math.min(playerCount, MAX_PITCHERS)
   );
@@ -464,6 +495,228 @@ normalizePitcherIdentity("B");
   state[side] = state["laps" + side][currentIndex] || 0;
 });
 
+function normalizePlayerRegistryId(value) {
+  return typeof value === "string" ? value.trim().slice(0, 64) : "";
+}
+
+function normalizePlayerRegistryName(value) {
+  return typeof value === "string" ? value.trim().slice(0, 24) : "";
+}
+
+function normalizePlayerRegistryJersey(value) {
+  return typeof value === "string" ? value.trim().slice(0, 8) : "";
+}
+
+function getLocalDateString() {
+  const date = new Date();
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function normalizeGameDate(value, fallback = null) {
+  if (value === null || value === undefined || value === "") {
+    return fallback;
+  }
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    return fallback;
+  }
+  const parsed = new Date(`${value}T00:00:00`);
+  return Number.isNaN(parsed.getTime()) ||
+    parsed.getFullYear() !== Number(value.slice(0, 4)) ||
+    parsed.getMonth() + 1 !== Number(value.slice(5, 7)) ||
+    parsed.getDate() !== Number(value.slice(8, 10))
+    ? fallback
+    : value;
+}
+
+function normalizeOptionalScore(value) {
+  if (value === null || value === undefined || value === "") {
+    return null;
+  }
+  const score = toNumber(value);
+  return Number.isInteger(score) && score >= 0 && score <= MAX_SCORE
+    ? score
+    : null;
+}
+
+function normalizeGameMeta(meta, fallbackDate = null) {
+  const source = meta && typeof meta === "object" && !Array.isArray(meta)
+    ? meta
+    : {};
+  const id = typeof source.id === "string" && source.id.trim()
+    ? source.id.trim().slice(0, 64)
+    : "game-1";
+  return {
+    id,
+    date: normalizeGameDate(source.date, fallbackDate),
+    teamA: normalizeName(source.teamA, state.nameA),
+    teamB: normalizeName(source.teamB, state.nameB),
+    scoreA: normalizeOptionalScore(source.scoreA),
+    scoreB: normalizeOptionalScore(source.scoreB),
+    memo: typeof source.memo === "string"
+      ? source.memo.trim().slice(0, MAX_GAME_MEMO_LENGTH)
+      : "",
+    status: source.status === "saved" ? "saved" : "draft",
+    updatedAt: typeof source.updatedAt === "string"
+      ? source.updatedAt.slice(0, 40)
+      : null
+  };
+}
+
+function createRegistryId(usedIds) {
+  let sequence = Number.isSafeInteger(toNumber(state.playerRegistrySequence))
+    ? Math.min(MAX_PLAYER_ID_SEQUENCE - 1, Math.max(0, toNumber(state.playerRegistrySequence)))
+    : 0;
+  for (let attempt = 0; attempt < MAX_PLAYER_ID_SEQUENCE; attempt += 1) {
+    sequence = (sequence % MAX_PLAYER_ID_SEQUENCE) + 1;
+    const id = `player-${sequence}`;
+    if (!usedIds.has(id)) {
+      state.playerRegistrySequence = sequence;
+      return id;
+    }
+  }
+
+  let suffix = usedIds.size + 1;
+  let fallback = `player-local-${suffix}`;
+  while (usedIds.has(fallback)) {
+    suffix += 1;
+    fallback = `player-local-${suffix}`;
+  }
+  return fallback;
+}
+
+function normalizePlayerRegistry() {
+  const source = Array.isArray(state.playerRegistry)
+    ? state.playerRegistry
+    : [];
+  const registry = [];
+  const registryById = new Map();
+  const usedIds = new Set();
+  source.forEach((entry) => {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+      stateNeedsMigration = true;
+      stateDataWarning = stateDataWarning || "選手登録簿の一部を読み込めませんでした。バックアップを確認してください。";
+      return;
+    }
+    const id = normalizePlayerRegistryId(entry.id);
+    if (!id || usedIds.has(id)) {
+      stateNeedsMigration = true;
+      stateDataWarning = stateDataWarning || "選手登録簿に不正または重複したIDがあります。バックアップを確認してください。";
+      return;
+    }
+    const normalized = {
+      id,
+      name: normalizePlayerRegistryName(entry.name),
+      jersey: normalizePlayerRegistryJersey(entry.jersey)
+    };
+    usedIds.add(id);
+    registry.push(normalized);
+    registryById.set(id, normalized);
+  });
+
+  const usedAcrossSides = new Set();
+  ["A", "B"].forEach((side) => {
+    const refsKey = "pitcherPlayerIds" + side;
+    const localIds = state["pitcherIds" + side];
+    const names = state["pitcherNames" + side];
+    const sourceRefs = Array.isArray(state[refsKey]) ? state[refsKey] : [];
+    const refs = [];
+    const sideRefs = new Set();
+    for (let index = 0; index < localIds.length; index += 1) {
+      let ref = normalizePlayerRegistryId(sourceRefs[index]);
+      const existing = registryById.get(ref);
+      if (!existing || usedAcrossSides.has(ref) || sideRefs.has(ref)) {
+        ref = createRegistryId(usedIds);
+        const name = normalizePlayerRegistryName(names[index]) ||
+          `${side === "A" ? "1塁側" : "3塁側"} ${index + 1}人目`;
+        const entry = { id: ref, name, jersey: "" };
+        usedIds.add(ref);
+        registry.push(entry);
+        registryById.set(ref, entry);
+        stateNeedsMigration = true;
+        stateDataWarning = stateDataWarning || "投手と選手登録簿の参照を修復しました。バックアップを確認してください。";
+      } else if (!existing.name && names[index]) {
+        existing.name = normalizePlayerRegistryName(names[index]);
+      }
+      refs.push(ref);
+      sideRefs.add(ref);
+    }
+    sideRefs.forEach((ref) => usedAcrossSides.add(ref));
+    state[refsKey] = refs;
+  });
+
+  state.playerRegistry = registry;
+  state.playerRegistrySequence = Math.min(MAX_PLAYER_ID_SEQUENCE - 1, Math.max(
+    Number.isSafeInteger(toNumber(state.playerRegistrySequence))
+      ? toNumber(state.playerRegistrySequence)
+      : 0,
+    ...state.playerRegistry.map((entry) => {
+      const match = /^player-(\d+)$/.exec(entry.id);
+      return match ? Number(match[1]) : 0;
+    })
+  ));
+}
+
+normalizePlayerRegistry();
+
+const initialGameDate = stateLoadedFromStorage ? null : getLocalDateString();
+state.gameMeta = normalizeGameMeta(state.gameMeta, initialGameDate);
+state.activeGameId = state.gameMeta.id;
+const rawSavedGames = Array.isArray(state.savedGames) ? state.savedGames : [];
+state.savedGames = rawSavedGames
+  .map((game) => ({
+    id: game && typeof game.id === "string" ? game.id.slice(0, 64) : "",
+    meta: normalizeGameMeta(game?.meta, null),
+    snapshot: game?.snapshot && typeof game.snapshot === "object"
+      ? game.snapshot
+      : null
+  }))
+  .filter((game) => game.id && game.snapshot);
+if (state.savedGames.length !== rawSavedGames.length) {
+  stateNeedsMigration = true;
+  stateDataWarning = "一部の試合履歴を読み込めませんでした。バックアップを確認してください。";
+}
+const loadedGameIds = new Set();
+if (state.savedGames.some((game) => {
+  if (loadedGameIds.has(game.id)) {
+    return true;
+  }
+  loadedGameIds.add(game.id);
+  return false;
+})) {
+  stateDataWarning = "試合履歴に重複IDがあります。バックアップを確認してください。";
+}
+
+function getRegistryPlayer(playerId) {
+  const id = normalizePlayerRegistryId(playerId);
+  return Array.isArray(state.playerRegistry)
+    ? state.playerRegistry.find((player) => player.id === id) || null
+    : null;
+}
+
+function registerPlayer(name = "", jersey = "") {
+  if (!Array.isArray(state.playerRegistry) || state.playerRegistry.length >= MAX_PLAYER_REGISTRY) {
+    return null;
+  }
+  const id = createRegistryId(
+    new Set(state.playerRegistry.map((player) => player.id))
+  );
+  const player = {
+    id,
+    name: normalizePlayerRegistryName(name) || `登録選手${state.playerRegistry.length + 1}`,
+    jersey: normalizePlayerRegistryJersey(jersey)
+  };
+  state.playerRegistry.push(player);
+  return player;
+}
+
+function getPitcherPlayerId(side, index) {
+  const refs = state["pitcherPlayerIds" + side];
+  return Array.isArray(refs) ? normalizePlayerRegistryId(refs[index]) : "";
+}
+
 /* ==================================================
    保存
    連打中は毎回 localStorage に同期書き込みせず、
@@ -472,6 +725,47 @@ normalizePitcherIdentity("B");
 
 let saveTimer = null;
 let saveDirty = false;
+let lastSaveError = "";
+
+function showSaveError(message) {
+  lastSaveError = message || "";
+  const target = $("gameSaveError");
+  if (target) {
+    target.textContent = lastSaveError;
+    target.hidden = !lastSaveError;
+  }
+}
+
+function persistStateObject(candidate) {
+  const structureError = validateBackupState(candidate);
+  if (structureError) {
+    return { ok: false, error: structureError };
+  }
+  let serialized;
+  try {
+    serialized = JSON.stringify(candidate);
+  } catch {
+    return {
+      ok: false,
+      error: "保存データを作成できませんでした。"
+    };
+  }
+  if (serialized.length > MAX_SAVED_STATE_LENGTH) {
+    return {
+      ok: false,
+      error: "保存データが容量上限を超えています。履歴またはメモを整理してください。"
+    };
+  }
+  try {
+    localStorage.setItem(STORAGE_KEY, serialized);
+    return { ok: true, error: "" };
+  } catch {
+    return {
+      ok: false,
+      error: "端末へ保存できませんでした。空き容量を確認してください。"
+    };
+  }
+}
 
 function scheduleSave() {
   saveDirty = true;
@@ -487,24 +781,23 @@ function scheduleSave() {
 
 function flushSave() {
   if (!saveDirty) {
-    return;
+    return true;
+  }
+
+  const result = persistStateObject(state);
+  if (!result.ok) {
+    showSaveError(result.error);
+    return false;
   }
 
   saveDirty = false;
+  showSaveError("");
 
   if (saveTimer !== null) {
     window.clearTimeout(saveTimer);
     saveTimer = null;
   }
-
-  try {
-    localStorage.setItem(
-      STORAGE_KEY,
-      JSON.stringify(state)
-    );
-  } catch (error) {
-    console.warn("State could not be saved", error);
-  }
+  return true;
 }
 
 window.addEventListener("pagehide", flushSave);
@@ -599,7 +892,9 @@ function getPitcherNames(side) {
 }
 
 function getPitcherDisplayName(side, index) {
-  const name = normalizePitcherName(getPitcherNames(side)[index]);
+  const name = normalizePitcherName(getPitcherNames(side)[index]) ||
+    getRegistryPlayer(getPitcherPlayerId(side, index))?.name ||
+    "";
   return name
     ? `（${name}）`
     : "";
@@ -1360,7 +1655,12 @@ function switchPitcher(side, selectedId = "__new__", displayName = "") {
   const namesKey = "pitcherNames" + side;
   const orderKey = "pitcherOrder" + side;
 
-  if (selectedId === "__new__") {
+  const registeredPlayer = selectedId === "__new__"
+    ? null
+    : getRegistryPlayer(selectedId);
+  const selectsRegisteredPlayer = Boolean(registeredPlayer &&
+    !getPitcherIds(side).includes(selectedId));
+  if (selectedId === "__new__" || selectsRegisteredPlayer) {
     if (getInnings(side).length >= MAX_PITCHERS) {
       return {
         ok: false,
@@ -1369,8 +1669,24 @@ function switchPitcher(side, selectedId = "__new__", displayName = "") {
     }
 
     nextId = getNextPitcherId(side);
+    const registeredId = selectsRegisteredPlayer ? selectedId : "";
+    const usedPlayerIds = new Set([
+      ...(state["pitcherPlayerIds" + side] || []),
+      ...(state["pitcherPlayerIds" + (side === "A" ? "B" : "A")] || [])
+    ]);
+    let player = registeredId ? getRegistryPlayer(registeredId) : null;
+    if (registeredId && (!player || usedPlayerIds.has(registeredId))) {
+      return { ok: false, error: "選択した登録済み選手はこの試合で使用できません。" };
+    }
+    if (!player) {
+      player = registerPlayer(displayName);
+    }
+    if (!player) {
+      return { ok: false, error: "選手登録簿が上限に達しています。" };
+    }
     state[idsKey].push(nextId);
     state[namesKey].push(normalizePitcherName(displayName));
+    state["pitcherPlayerIds" + side].push(player.id);
     state["unassigned" + side].push(0);
     state["innings" + side].push(
       new Array(getCurrentInning(side)).fill(0)
@@ -1414,6 +1730,21 @@ function renderPlayerChangeOptions(side) {
     option.value = id;
     const pitcherNumber = index + 1 + archived + discarded;
     option.textContent = `${pitcherNumber}人目の投手${getPitcherDisplayName(side, index)}（累計 ${getPitcherTotal(side, index)}球）`;
+    playerChangeTargetSelect.appendChild(option);
+  });
+
+  const otherSide = side === "A" ? "B" : "A";
+  const usedPlayerIds = new Set([
+    ...(state["pitcherPlayerIds" + side] || []),
+    ...(state["pitcherPlayerIds" + otherSide] || [])
+  ]);
+  (state.playerRegistry || []).forEach((player) => {
+    if (usedPlayerIds.has(player.id)) {
+      return;
+    }
+    const option = document.createElement("option");
+    option.value = player.id;
+    option.textContent = `${ids.length + 1}人目の投手 ${player.name}${player.jersey ? `（背番号 ${player.jersey}）` : ""}（登録済み・0球）`;
     playerChangeTargetSelect.appendChild(option);
   });
 
@@ -2029,6 +2360,12 @@ $("savePitcherEdit").addEventListener(
       state["name" + side] =
         value || fallback;
 
+      if (state.gameMeta) {
+        state.gameMeta[side === "A" ? "teamA" : "teamB"] = state["name" + side];
+        state.gameMeta.updatedAt = new Date().toISOString();
+      }
+      renderGameInfoSummary();
+
       event.target.value =
         state["name" + side];
 
@@ -2140,45 +2477,17 @@ $("cancelAllReset").addEventListener(
 $("confirmAllReset").addEventListener(
   "click",
   () => {
-    state.A = 0;
-    state.B = 0;
-    state.nameA = "1塁側";
-    state.nameB = "3塁側";
-    state.lapsA = [];
-    state.lapsB = [];
-    state.inning = 1;
-    state.inningA = 1;
-    state.inningB = 1;
-    state.overflowA = null;
-    state.overflowB = null;
-    state.unassignedA = [0];
-    state.unassignedB = [0];
-    state.inningsA = [[0]];
-    state.inningsB = [[0]];
-    state.pitcherIdsA = ["A-1"];
-    state.pitcherIdsB = ["B-1"];
-    state.pitcherOrderA = ["A-1"];
-    state.pitcherOrderB = ["B-1"];
-    state.currentPitcherA = "A-1";
-    state.currentPitcherB = "B-1";
-    state.pitcherNamesA = [""];
-    state.pitcherNamesB = [""];
-
-    $("nameA").value =
-      state.nameA;
-
-    $("nameB").value =
-      state.nameB;
-
-    updateDigits("A");
-    updateDigits("B");
-    renderInningMeta("A");
-    renderInningMeta("B");
-    renderLapHistory("A");
-    renderLapHistory("B");
-
-    saveDirty = true;
-    flushSave();
+    const candidate = cloneJson(state);
+    if (!resetCurrentForNextGame(candidate, {
+      teamA: "1塁側",
+      teamB: "3塁側"
+    }, { preserveRegistry: true })) {
+      showSaveError("選手登録簿を維持したままリセットできませんでした。");
+      return;
+    }
+    if (!commitStateCandidate(candidate)) {
+      return;
+    }
 
     vibrate([35, 30, 35]);
 
@@ -2188,6 +2497,847 @@ $("confirmAllReset").addEventListener(
     allResetDialog.close();
   }
 );
+
+/* ==================================================
+   試合保存・履歴・バックアップ
+================================================== */
+
+const GAME_COUNTER_KEYS = [
+  "A", "B", "nameA", "nameB", "lapsA", "lapsB", "inning", "inningA", "inningB",
+  "unassignedA", "unassignedB", "inningsA", "inningsB", "overflowA", "overflowB",
+  "pitcherIdsA", "pitcherIdsB", "pitcherNamesA", "pitcherNamesB", "pitcherOrderA",
+  "pitcherOrderB", "currentPitcherA", "currentPitcherB", "pitcherPlayerIdsA",
+  "pitcherPlayerIdsB"
+];
+const BACKUP_FORMAT = "pitch-counter-backup-v1";
+let historyEditTarget = null;
+let playerSelectTarget = null;
+let historyFieldSequence = 0;
+
+function cloneJson(value) {
+  return JSON.parse(JSON.stringify(value));
+}
+
+function captureGameSnapshot(source = state) {
+  return GAME_COUNTER_KEYS.reduce((snapshot, key) => {
+    snapshot[key] = cloneJson(source[key]);
+    return snapshot;
+  }, {});
+}
+
+function getSnapshotPitcherIndex(snapshot, side) {
+  const ids = Array.isArray(snapshot["pitcherIds" + side])
+    ? snapshot["pitcherIds" + side]
+    : [];
+  const index = ids.indexOf(snapshot["currentPitcher" + side]);
+  return index >= 0 ? index : Math.max(0, ids.length - 1);
+}
+
+function syncSnapshotTotals(snapshot, side) {
+  const innings = snapshot["innings" + side];
+  const unassigned = snapshot["unassigned" + side];
+  snapshot["laps" + side] = innings.map((counts, index) =>
+    normalizeCount(unassigned[index]) +
+    counts.reduce((total, count) => total + normalizeCount(count), 0)
+  );
+  const currentIndex = getSnapshotPitcherIndex(snapshot, side);
+  snapshot[side] = snapshot["laps" + side][currentIndex] || 0;
+}
+
+function validatePlainObject(value) {
+  return value && typeof value === "object" && !Array.isArray(value) &&
+    Object.getPrototypeOf(value) === Object.prototype;
+}
+
+function containsUnsafeBackupKey(value, depth = 0) {
+  if (depth > 12 || !value || typeof value !== "object") {
+    return depth > 12;
+  }
+  if (Array.isArray(value)) {
+    return value.some((entry) => containsUnsafeBackupKey(entry, depth + 1));
+  }
+  return Object.keys(value).some((key) =>
+    key === "__proto__" || key === "constructor" || key === "prototype" ||
+    containsUnsafeBackupKey(value[key], depth + 1)
+  );
+}
+
+function validateBackupState(candidate) {
+  if (containsUnsafeBackupKey(candidate) ||
+      !validatePlainObject(candidate) ||
+      !Array.isArray(candidate.playerRegistry) ||
+      !Array.isArray(candidate.savedGames) ||
+      !validatePlainObject(candidate.gameMeta) ||
+      candidate.playerRegistry.length > MAX_PLAYER_REGISTRY) {
+    return "バックアップの基本構造が不正です。";
+  }
+  const expectedStateKeys = new Set([
+    ...GAME_COUNTER_KEYS,
+    "playerRegistry", "playerRegistrySequence", "gameMeta", "activeGameId", "savedGames"
+  ]);
+  if (Object.keys(candidate).some((key) => !expectedStateKeys.has(key)) ||
+      typeof candidate.activeGameId !== "string" ||
+      candidate.activeGameId !== candidate.gameMeta.id ||
+      !Number.isSafeInteger(candidate.playerRegistrySequence) ||
+      candidate.playerRegistrySequence < 0 ||
+      candidate.playerRegistrySequence >= MAX_PLAYER_ID_SEQUENCE ||
+      candidate.savedGames.length > MAX_SAVED_GAMES) {
+    return "バックアップに未知の項目または上限外の値があります。";
+  }
+  const registryIds = new Set();
+  for (const player of candidate.playerRegistry) {
+    if (!validatePlainObject(player) ||
+        Object.keys(player).some((key) => !["id", "name", "jersey"].includes(key)) ||
+        typeof player.id !== "string" ||
+        typeof player.name !== "string" ||
+        typeof player.jersey !== "string" ||
+        !player.id.trim() ||
+        player.id !== player.id.trim() ||
+        player.id.length > 64 ||
+        player.name.length > 24 ||
+        player.jersey.length > 8 ||
+        registryIds.has(player.id)) {
+      return "選手登録簿に不正または重複したIDがあります。";
+    }
+    registryIds.add(player.id);
+  }
+  const validateMeta = (meta) => {
+    if (!validatePlainObject(meta) ||
+        Object.keys(meta).some((key) => !["id", "date", "teamA", "teamB", "scoreA", "scoreB", "memo", "status", "updatedAt"].includes(key)) ||
+        typeof meta.id !== "string" || !meta.id.trim() || meta.id.length > 64 ||
+        (meta.date !== null && normalizeGameDate(meta.date, null) !== meta.date) ||
+        typeof meta.teamA !== "string" || meta.teamA.length > MAX_NAME_LENGTH ||
+        typeof meta.teamB !== "string" || meta.teamB.length > MAX_NAME_LENGTH ||
+        (meta.scoreA !== null && normalizeOptionalScore(meta.scoreA) !== meta.scoreA) ||
+        (meta.scoreB !== null && normalizeOptionalScore(meta.scoreB) !== meta.scoreB) ||
+        typeof meta.memo !== "string" || meta.memo.length > MAX_GAME_MEMO_LENGTH ||
+        !["draft", "saved"].includes(meta.status) ||
+        (meta.updatedAt !== null && typeof meta.updatedAt !== "string")) {
+      return "試合情報の値が不正です。";
+    }
+    return "";
+  };
+  const activeMetaError = validateMeta(candidate.gameMeta);
+  if (activeMetaError) {
+    return activeMetaError;
+  }
+  const validateOverflow = (overflow) => {
+    if (overflow === null) {
+      return "";
+    }
+    if (!validatePlainObject(overflow) ||
+        Object.keys(overflow).some((key) =>
+          !["count", "discarded", "laps", "unassigned", "innings", "pitcherIds", "pitcherNames", "pitcherPlayerIds"].includes(key)
+        ) ||
+        !Number.isInteger(overflow.count) || overflow.count < 0 || overflow.count > MAX_ARCHIVED_PITCHERS ||
+        !Number.isSafeInteger(overflow.discarded) || overflow.discarded < 0 ||
+        !Array.isArray(overflow.laps) || !Array.isArray(overflow.unassigned) ||
+        !Array.isArray(overflow.innings) || !Array.isArray(overflow.pitcherIds) ||
+        !Array.isArray(overflow.pitcherNames) || !Array.isArray(overflow.pitcherPlayerIds) ||
+        overflow.laps.length > MAX_ARCHIVED_PITCHERS ||
+        overflow.unassigned.length > MAX_ARCHIVED_PITCHERS ||
+        overflow.innings.length > MAX_ARCHIVED_PITCHERS ||
+        overflow.pitcherIds.length > MAX_ARCHIVED_PITCHERS ||
+        overflow.pitcherNames.length > MAX_ARCHIVED_PITCHERS ||
+        overflow.pitcherPlayerIds.length > MAX_ARCHIVED_PITCHERS) {
+      return "投手履歴のoverflow構造が不正です。";
+    }
+    if (overflow.laps.some((count) => !Number.isInteger(count) || count < 0 || count > MAX_COUNT) ||
+        overflow.unassigned.some((count) => !Number.isInteger(count) || count < 0 || count > MAX_COUNT) ||
+        overflow.innings.some((counts) => !Array.isArray(counts) || counts.length > MAX_INNING ||
+          counts.some((count) => !Number.isInteger(count) || count < 0 || count > MAX_COUNT)) ||
+        overflow.pitcherIds.some((id, index) =>
+          typeof id !== "string" || !id.trim() || id.length > 64 || overflow.pitcherIds.indexOf(id) !== index
+        ) ||
+        overflow.pitcherNames.some((name) => typeof name !== "string" || name.length > 24) ||
+        overflow.pitcherPlayerIds.some((ref, index) =>
+          typeof ref !== "string" || !registryIds.has(ref) || overflow.pitcherPlayerIds.indexOf(ref) !== index
+        )) {
+      return "投手履歴のoverflow値が不正です。";
+    }
+    return "";
+  };
+  if (!Number.isInteger(candidate.inning) || candidate.inning < 1 || candidate.inning > MAX_INNING) {
+    return "現在イニングの値が不正です。";
+  }
+  const gameIds = new Set();
+  const validateSnapshot = (snapshot) => {
+    if (!validatePlainObject(snapshot) ||
+        Object.keys(snapshot).some((key) => !GAME_COUNTER_KEYS.includes(key)) ||
+        !Number.isInteger(snapshot.inning) || snapshot.inning < 1 || snapshot.inning > MAX_INNING ||
+        !Array.isArray(snapshot.pitcherPlayerIdsA) ||
+        !Array.isArray(snapshot.pitcherPlayerIdsB) ||
+        !Array.isArray(snapshot.pitcherNamesA) ||
+        !Array.isArray(snapshot.pitcherNamesB) ||
+        !Array.isArray(snapshot.pitcherOrderA) ||
+        !Array.isArray(snapshot.pitcherOrderB) ||
+        !Array.isArray(snapshot.inningsA) ||
+        !Array.isArray(snapshot.inningsB)) {
+      return "試合スナップショットの構造が不正です。";
+    }
+    for (const side of ["A", "B"]) {
+      const refs = snapshot["pitcherPlayerIds" + side];
+      const ids = snapshot["pitcherIds" + side];
+      const names = snapshot["pitcherNames" + side];
+      const order = snapshot["pitcherOrder" + side];
+      const unassigned = snapshot["unassigned" + side];
+      const innings = snapshot["innings" + side];
+      const laps = snapshot["laps" + side];
+      const current = snapshot[side];
+      const inning = snapshot["inning" + side];
+      const overflowError = validateOverflow(snapshot["overflow" + side]);
+      if (overflowError) {
+        return overflowError;
+      }
+      if (!Number.isInteger(current) || current < 0 || current > MAX_COUNT ||
+          !Number.isInteger(inning) || inning < 1 || inning > MAX_INNING ||
+          typeof snapshot["name" + side] !== "string" ||
+          snapshot["name" + side].length > MAX_NAME_LENGTH ||
+          !Array.isArray(ids) || ids.length < 1 || ids.length > MAX_PITCHERS ||
+          ids.some((id, index) => typeof id !== "string" || !id.trim() || id.length > 64 || ids.indexOf(id) !== index) ||
+          !Array.isArray(order) || order.length < 1 || order.length > MAX_SAVED_PITCHERS ||
+          order.some((id) => typeof id !== "string" || !ids.includes(id)) ||
+          !Array.isArray(unassigned) ||
+          !Array.isArray(laps) ||
+          !Array.isArray(names) ||
+          names.some((name) => typeof name !== "string" || name.length > 24) ||
+          names.length !== innings.length || laps.length !== innings.length ||
+          ids.length !== innings.length || refs.length !== innings.length ||
+          refs.some((ref) => typeof ref !== "string" || !registryIds.has(ref)) ||
+          refs.some((ref, index) => refs.indexOf(ref) !== index) ||
+          unassigned.some((count) => !Number.isInteger(count) || count < 0 || count > MAX_COUNT) ||
+          unassigned.length !== innings.length ||
+          innings.some((counts) => !Array.isArray(counts) || counts.length > MAX_INNING ||
+            counts.some((count) => !Number.isInteger(count) || count < 0 || count > MAX_COUNT))) {
+        return "試合の投手参照が選手登録簿にありません。";
+      }
+      if (laps.some((count) => !Number.isInteger(count) || count < 0 || count > MAX_COUNT)) {
+        return "投手別球数の構造が不正です。";
+      }
+      if (typeof snapshot["currentPitcher" + side] !== "string" ||
+          !ids.includes(snapshot["currentPitcher" + side])) {
+        return "現在投手の参照が不正です。";
+      }
+      if (innings.some((counts, index) =>
+        unassigned[index] + counts.reduce((total, count) => total + count, 0) > MAX_COUNT
+      )) {
+        return `投手ごとの合計は${MAX_COUNT}球以内である必要があります。`;
+      }
+      if (refs.length !== snapshot["innings" + side].length) {
+        return "試合の投手参照と球数配列の長さが一致しません。";
+      }
+      const currentIndex = ids.indexOf(snapshot["currentPitcher" + side]);
+      if (laps[currentIndex] !== current) {
+        return "現在投手の球数が投手別記録と一致しません。";
+      }
+      if (laps.some((count, index) =>
+        count !== unassigned[index] + innings[index].reduce((total, value) => total + value, 0)
+      )) {
+        return "投手別球数の合計が内訳と一致しません。";
+      }
+    }
+    const refsA = new Set(snapshot.pitcherPlayerIdsA);
+    if (snapshot.pitcherPlayerIdsB.some((ref) => refsA.has(ref))) {
+      return "同じ試合の両側へ同じ選手が割り当てられています。";
+    }
+    return "";
+  };
+  for (const game of candidate.savedGames) {
+    if (!validatePlainObject(game) ||
+        Object.keys(game).some((key) => !["id", "meta", "snapshot"].includes(key)) ||
+        typeof game.id !== "string" ||
+        !game.id.trim() ||
+        gameIds.has(game.id) ||
+        !validatePlainObject(game.meta) ||
+        !validatePlainObject(game.snapshot)) {
+      return "試合履歴に不正または重複したIDがあります。";
+    }
+    gameIds.add(game.id);
+    const metaError = validateMeta(game.meta);
+    if (metaError) {
+      return metaError;
+    }
+    const snapshot = game.snapshot;
+    const snapshotError = validateSnapshot(snapshot);
+    if (snapshotError) {
+      return snapshotError;
+    }
+  }
+  if (gameIds.has(candidate.activeGameId)) {
+    return "現在試合と履歴のIDが重複しています。";
+  }
+  const activeSnapshot = GAME_COUNTER_KEYS.reduce((snapshot, key) => {
+    snapshot[key] = candidate[key];
+    return snapshot;
+  }, {});
+  const activeError = validateSnapshot(activeSnapshot);
+  if (activeError) {
+    return `現在試合: ${activeError}`;
+  }
+  return "";
+}
+
+function commitStateCandidate(candidate) {
+  const result = persistStateObject(candidate);
+  if (!result.ok) {
+    showSaveError(result.error);
+    return false;
+  }
+  Object.keys(state).forEach((key) => delete state[key]);
+  Object.assign(state, candidate);
+  saveDirty = false;
+  showSaveError("");
+  if (saveTimer !== null) {
+    window.clearTimeout(saveTimer);
+    saveTimer = null;
+  }
+  renderAll();
+  renderGameInfoSummary();
+  return true;
+}
+
+function readGameInfoFields() {
+  const teamA = normalizeName($("gameTeamAInput").value, "1塁側");
+  const teamB = normalizeName($("gameTeamBInput").value, "3塁側");
+  const scoreA = normalizeOptionalScore($("gameScoreAInput").value);
+  const scoreB = normalizeOptionalScore($("gameScoreBInput").value);
+  const rawScoreA = $("gameScoreAInput").value.trim();
+  const rawScoreB = $("gameScoreBInput").value.trim();
+  if ((rawScoreA && scoreA === null) || (rawScoreB && scoreB === null)) {
+    return { error: `スコアは0〜${MAX_SCORE}の整数で入力してください。` };
+  }
+  return {
+    meta: {
+      ...normalizeGameMeta(state.gameMeta, null),
+      date: normalizeGameDate($("gameDateInput").value, null),
+      teamA,
+      teamB,
+      scoreA,
+      scoreB,
+      memo: $("gameMemoInput").value.trim().slice(0, MAX_GAME_MEMO_LENGTH),
+      updatedAt: new Date().toISOString()
+    }
+  };
+}
+
+function renderGameInfoSummary() {
+  const meta = state.gameMeta || {};
+  const summary = $("gameInfoSummary");
+  if (!summary) {
+    return;
+  }
+  const date = meta.date || "日付未設定";
+  const score = meta.scoreA === null || meta.scoreB === null
+    ? "スコア未設定"
+    : `${meta.scoreA}-${meta.scoreB}`;
+  summary.textContent = `${date} / ${score}`;
+}
+
+function openGameInfoDialog() {
+  const meta = normalizeGameMeta(state.gameMeta, null);
+  $("gameDateInput").value = meta.date || "";
+  $("gameTeamAInput").value = meta.teamA;
+  $("gameTeamBInput").value = meta.teamB;
+  $("gameScoreAInput").value = meta.scoreA === null ? "" : String(meta.scoreA);
+  $("gameScoreBInput").value = meta.scoreB === null ? "" : String(meta.scoreB);
+  $("gameMemoInput").value = meta.memo;
+  $("gameInfoError").hidden = true;
+  $("gameInfoDialog").showModal();
+}
+
+function showGameInfoError(message) {
+  const error = $("gameInfoError");
+  error.textContent = message;
+  error.hidden = !message;
+}
+
+function saveGameInfoOnly() {
+  const result = readGameInfoFields();
+  if (result.error) {
+    showGameInfoError(result.error);
+    return;
+  }
+  const candidate = cloneJson(state);
+  candidate.nameA = result.meta.teamA;
+  candidate.nameB = result.meta.teamB;
+  candidate.gameMeta = result.meta;
+  candidate.activeGameId = result.meta.id;
+  if (commitStateCandidate(candidate)) {
+    $("gameInfoDialog").close();
+  }
+}
+
+function makeNextGameId(existingGames) {
+  const used = new Set(existingGames.map((game) => game.id));
+  let sequence = Date.now();
+  let id = `game-${sequence}`;
+  while (used.has(id)) {
+    sequence += 1;
+    id = `game-${sequence}`;
+  }
+  return id;
+}
+
+function resetCurrentForNextGame(candidate, meta, { preserveRegistry = false } = {}) {
+  candidate.A = 0;
+  candidate.B = 0;
+  candidate.nameA = meta.teamA;
+  candidate.nameB = meta.teamB;
+  candidate.lapsA = [0];
+  candidate.lapsB = [0];
+  candidate.inning = 1;
+  candidate.inningA = 1;
+  candidate.inningB = 1;
+  candidate.overflowA = null;
+  candidate.overflowB = null;
+  candidate.unassignedA = [0];
+  candidate.unassignedB = [0];
+  candidate.inningsA = [[0]];
+  candidate.inningsB = [[0]];
+  candidate.pitcherIdsA = ["A-1"];
+  candidate.pitcherIdsB = ["B-1"];
+  candidate.pitcherNamesA = [""];
+  candidate.pitcherNamesB = [""];
+  const registry = Array.isArray(candidate.playerRegistry)
+    ? candidate.playerRegistry
+    : [];
+  const used = new Set();
+  const createPlaceholder = (side) => {
+    const currentRef = preserveRegistry
+      ? candidate["pitcherPlayerIds" + side]?.[0]
+      : "";
+    const existingCurrent = registry.find((player) =>
+      player.id === currentRef && !used.has(player.id)
+    );
+    if (existingCurrent) {
+      used.add(existingCurrent.id);
+      return existingCurrent.id;
+    }
+    const placeholderName = `${side === "A" ? "1塁側" : "3塁側"} 未選択`;
+    const existingPlaceholder = preserveRegistry && registry.find((player) =>
+      player.name === placeholderName && !used.has(player.id)
+    );
+    if (existingPlaceholder) {
+      used.add(existingPlaceholder.id);
+      return existingPlaceholder.id;
+    }
+    let sequence = 1;
+    let id = `player-${sequence}`;
+    while (registry.some((player) => player.id === id) || used.has(id)) {
+      sequence += 1;
+      id = `player-${sequence}`;
+    }
+    if (registry.length >= MAX_PLAYER_REGISTRY) {
+      return null;
+    }
+    const player = { id, name: `${side === "A" ? "1塁側" : "3塁側"} 未選択`, jersey: "" };
+    registry.push(player);
+    used.add(id);
+    return id;
+  };
+  const placeholderA = createPlaceholder("A");
+  const placeholderB = createPlaceholder("B");
+  if (!placeholderA || !placeholderB) {
+    return false;
+  }
+  candidate.pitcherPlayerIdsA = [placeholderA];
+  candidate.pitcherPlayerIdsB = [placeholderB];
+  candidate.pitcherOrderA = ["A-1"];
+  candidate.pitcherOrderB = ["B-1"];
+  candidate.currentPitcherA = "A-1";
+  candidate.currentPitcherB = "B-1";
+  candidate.gameMeta = {
+    id: makeNextGameId(candidate.savedGames),
+    date: getLocalDateString(),
+    teamA: meta.teamA,
+    teamB: meta.teamB,
+    scoreA: null,
+    scoreB: null,
+    memo: "",
+    status: "draft",
+    updatedAt: new Date().toISOString()
+  };
+  candidate.activeGameId = candidate.gameMeta.id;
+  return true;
+}
+
+function saveGameAndNext() {
+  const result = readGameInfoFields();
+  if (result.error) {
+    showGameInfoError(result.error);
+    return;
+  }
+  const candidate = cloneJson(state);
+  if (candidate.savedGames.length >= MAX_SAVED_GAMES) {
+    showGameInfoError(`保存済み試合は${MAX_SAVED_GAMES}件までです。古い履歴を整理してから保存してください。`);
+    return;
+  }
+  const savedMeta = { ...result.meta, status: "saved" };
+  if (candidate.savedGames.some((game) => game.id === savedMeta.id)) {
+    showGameInfoError("同じ試合IDの履歴があるため保存できません。ページを再読み込みしてください。");
+    return;
+  }
+  candidate.nameA = savedMeta.teamA;
+  candidate.nameB = savedMeta.teamB;
+  candidate.gameMeta = savedMeta;
+  candidate.savedGames.push({
+    id: savedMeta.id,
+    meta: savedMeta,
+    snapshot: captureGameSnapshot(candidate)
+  });
+  if (!resetCurrentForNextGame(candidate, savedMeta)) {
+    showGameInfoError("次の試合用の選手枠を作成できません。選手登録簿の空きを確認してください。");
+    return;
+  }
+  if (commitStateCandidate(candidate)) {
+    $("gameInfoDialog").close();
+  }
+}
+
+function renderGameHistory() {
+  const mount = $("gameHistoryList");
+  mount.replaceChildren();
+  if (!state.savedGames.length) {
+    const empty = document.createElement("p");
+    empty.textContent = "保存済み試合はありません。";
+    mount.appendChild(empty);
+    return;
+  }
+  state.savedGames.slice().reverse().forEach((game, reverseIndex) => {
+    const index = state.savedGames.length - reverseIndex - 1;
+    const item = document.createElement("article");
+    item.className = "game-history-item";
+    const title = document.createElement("strong");
+    const meta = game.meta || {};
+    title.textContent = `${meta.date || "日付未設定"} / ${meta.teamA || "1塁側"} - ${meta.teamB || "3塁側"}`;
+    const detail = document.createElement("small");
+    const score = meta.scoreA === null || meta.scoreB === null
+      ? "スコア未設定"
+      : `${meta.scoreA}-${meta.scoreB}`;
+    detail.textContent = `${score}${meta.memo ? ` / ${meta.memo}` : ""}`;
+    const actions = document.createElement("div");
+    actions.className = "game-history-actions";
+    const view = document.createElement("button");
+    view.type = "button";
+    view.textContent = "内容を見る";
+    view.addEventListener("click", () => openHistoryEdit(index, true));
+    const edit = document.createElement("button");
+    edit.type = "button";
+    edit.textContent = "訂正する";
+    edit.addEventListener("click", () => openHistoryEdit(index, false));
+    actions.append(view, edit);
+    item.append(title, detail, actions);
+    mount.appendChild(item);
+  });
+}
+
+function appendHistoryField(mount, labelText, value, dataset, disabled) {
+  const row = document.createElement("div");
+  row.className = "history-edit-row";
+  const label = document.createElement("label");
+  const inputId = `history-edit-field-${historyFieldSequence++}`;
+  label.textContent = labelText;
+  label.htmlFor = inputId;
+  const input = document.createElement("input");
+  input.id = inputId;
+  input.value = value === null || value === undefined ? "" : String(value);
+  input.disabled = disabled;
+  Object.entries(dataset).forEach(([key, entry]) => {
+    input.dataset[key] = String(entry);
+  });
+  row.append(label, input);
+  mount.appendChild(row);
+}
+
+function getSnapshotPitcherLabel(snapshot, side, index) {
+  const registryId = snapshot["pitcherPlayerIds" + side]?.[index];
+  const registered = (state.playerRegistry || []).find((player) => player.id === registryId);
+  const storedName = String(snapshot["pitcherNames" + side]?.[index] || "").trim();
+  const name = storedName || String(registered?.name || "").trim() || `${index + 1}人目`;
+  const jersey = String(registered?.jersey || "").trim();
+  return `${index + 1}人目 ${name}${jersey ? `（背番号 ${jersey}）` : ""}`;
+}
+
+function renderHistoryEditFields(game, readOnly) {
+  const mount = $("historyEditFields");
+  historyFieldSequence = 0;
+  mount.replaceChildren();
+  const meta = game.meta;
+  appendHistoryField(mount, "試合日", meta.date || "", { historyMeta: "date" }, readOnly);
+  appendHistoryField(mount, "1塁側チーム", meta.teamA, { historyMeta: "teamA" }, readOnly);
+  appendHistoryField(mount, "3塁側チーム", meta.teamB, { historyMeta: "teamB" }, readOnly);
+  appendHistoryField(mount, "1塁側スコア", meta.scoreA, { historyMeta: "scoreA" }, readOnly);
+  appendHistoryField(mount, "3塁側スコア", meta.scoreB, { historyMeta: "scoreB" }, readOnly);
+  appendHistoryField(mount, "メモ", meta.memo, { historyMeta: "memo" }, readOnly);
+  const snapshot = game.snapshot;
+  ["A", "B"].forEach((side) => {
+    const group = document.createElement("section");
+    group.className = "history-edit-group";
+    const sideTitle = document.createElement("strong");
+    const teamName = snapshot["name" + side] || meta[side === "A" ? "teamA" : "teamB"] ||
+      (side === "A" ? "1塁側" : "3塁側");
+    sideTitle.textContent = `${teamName} 投手記録`;
+    group.appendChild(sideTitle);
+    snapshot["innings" + side].forEach((counts, index) => {
+      const pitcherLabel = getSnapshotPitcherLabel(snapshot, side, index);
+      appendHistoryField(
+        group,
+        `${pitcherLabel} 未設定分`,
+        snapshot["unassigned" + side][index],
+        { historyCount: "unassigned", historySide: side, pitcherIndex: index },
+        readOnly
+      );
+      counts.forEach((count, inningIndex) => {
+        appendHistoryField(
+          group,
+          `${pitcherLabel} ${inningIndex + 1}回`,
+          count,
+          { historyCount: "inning", historySide: side, pitcherIndex: index, inningIndex },
+          readOnly
+        );
+      });
+    });
+    mount.appendChild(group);
+  });
+}
+
+function openHistoryEdit(index, readOnly) {
+  const game = state.savedGames[index];
+  if (!game) {
+    return;
+  }
+  historyEditTarget = { index, readOnly, game: cloneJson(game) };
+  $("historyEditTitle").textContent = readOnly ? "試合結果" : "保存済み試合を訂正";
+  $("cancelHistoryEdit").textContent = readOnly ? "閉じる" : "キャンセル";
+  $("historyEditLead").textContent = readOnly
+    ? "保存済み試合の結果を閲覧しています。"
+    : "進行中の試合には影響しません。選択した過去試合の記録だけを更新します。";
+  renderHistoryEditFields(historyEditTarget.game, readOnly);
+  $("saveHistoryEdit").hidden = readOnly;
+  $("historyEditError").hidden = true;
+  $("historyEditDialog").showModal();
+}
+
+function saveHistoryEdit() {
+  if (!historyEditTarget || historyEditTarget.readOnly) {
+    return;
+  }
+  const draft = historyEditTarget.game;
+  const fields = $("historyEditFields").querySelectorAll("input");
+  fields.forEach((input) => {
+    if (input.dataset.historyMeta) {
+      const key = input.dataset.historyMeta;
+      if (key === "date") {
+        draft.meta.date = normalizeGameDate(input.value, null);
+      } else if (key === "teamA" || key === "teamB") {
+        draft.meta[key] = normalizeName(input.value, key === "teamA" ? "1塁側" : "3塁側");
+      } else if (key === "memo") {
+        draft.meta.memo = input.value.trim().slice(0, MAX_GAME_MEMO_LENGTH);
+      } else {
+        const score = normalizeOptionalScore(input.value);
+        if (input.value.trim() && score === null) {
+          throw new Error(`スコアは0〜${MAX_SCORE}の整数で入力してください。`);
+        }
+        draft.meta[key] = score;
+      }
+      return;
+    }
+    const value = Number(input.value);
+    if (!Number.isInteger(value) || value < 0 || value > MAX_COUNT) {
+      throw new Error(`球数は0〜${MAX_COUNT}の整数で入力してください。`);
+    }
+    const side = input.dataset.historySide;
+    const index = Number(input.dataset.pitcherIndex);
+    if (input.dataset.historyCount === "unassigned") {
+      draft.snapshot["unassigned" + side][index] = value;
+    } else {
+      draft.snapshot["innings" + side][index][Number(input.dataset.inningIndex)] = value;
+    }
+  });
+  draft.snapshot.nameA = draft.meta.teamA;
+  draft.snapshot.nameB = draft.meta.teamB;
+  ["A", "B"].forEach((side) => {
+    draft.snapshot["innings" + side].forEach((counts, index) => {
+      const total = normalizeCount(draft.snapshot["unassigned" + side][index]) +
+        counts.reduce((sum, count) => sum + normalizeCount(count), 0);
+      if (total > MAX_COUNT) {
+        throw new Error(`投手ごとの合計は${MAX_COUNT}球以内にしてください。`);
+      }
+    });
+    syncSnapshotTotals(draft.snapshot, side);
+  });
+  const candidate = cloneJson(state);
+  candidate.savedGames[historyEditTarget.index] = draft;
+  if (commitStateCandidate(candidate)) {
+    historyEditTarget = null;
+    $("historyEditDialog").close();
+  }
+}
+
+function showHistoryEditError(message) {
+  const error = $("historyEditError");
+  error.textContent = message;
+  error.hidden = !message;
+}
+
+function createBackupPayload() {
+  return {
+    format: BACKUP_FORMAT,
+    exportedAt: new Date().toISOString(),
+    state: cloneJson(state)
+  };
+}
+
+function exportBackup() {
+  const payload = JSON.stringify(createBackupPayload(), null, 2);
+  const blob = new Blob([payload], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "pitch-counter-backup.json";
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
+function importBackupText(text) {
+  if (typeof text !== "string" || text.length > MAX_SAVED_STATE_LENGTH) {
+    showSaveError("バックアップが容量上限を超えています。");
+    return false;
+  }
+  let payload;
+  try {
+    payload = JSON.parse(text);
+  } catch {
+    showSaveError("バックアップJSONを読み込めませんでした。");
+    return false;
+  }
+  if (!validatePlainObject(payload) || payload.format !== BACKUP_FORMAT ||
+      !validatePlainObject(payload.state)) {
+    showSaveError("対応していないバックアップ形式です。");
+    return false;
+  }
+  const error = validateBackupState(payload.state);
+  if (error) {
+    showSaveError(error);
+    return false;
+  }
+  if (typeof window.confirm === "function" &&
+      !window.confirm("現在の端末内データをバックアップで置き換えますか？")) {
+    return false;
+  }
+  return commitStateCandidate(cloneJson(payload.state));
+}
+
+function openPlayerSelectDialog(side) {
+  if (state[side] > 0) {
+    showSaveError("投球後の投手変更は「選手交代」から行ってください。");
+    return;
+  }
+  playerSelectTarget = side;
+  const currentIndex = getCurrentPitcherIndex(side);
+  const usedOtherSide = new Set(
+    (state["pitcherPlayerIds" + (side === "A" ? "B" : "A")] || [])
+  );
+  const select = $("playerRegistrySelect");
+  select.replaceChildren();
+  const newOption = document.createElement("option");
+  newOption.value = "__new__";
+  newOption.textContent = "新しい選手を登録";
+  select.appendChild(newOption);
+  state.playerRegistry.forEach((player) => {
+    const current = getPitcherPlayerId(side, currentIndex) === player.id;
+    if (usedOtherSide.has(player.id) || (!current &&
+        (state["pitcherPlayerIds" + side] || []).includes(player.id))) {
+      return;
+    }
+    const option = document.createElement("option");
+    option.value = player.id;
+    option.textContent = `${player.name}${player.jersey ? `（${player.jersey}）` : ""}`;
+    select.appendChild(option);
+  });
+  select.value = "__new__";
+  $("playerRegistryName").value = "";
+  $("playerRegistryJersey").value = "";
+  $("playerSelectError").hidden = true;
+  $("playerSelectDialog").showModal();
+}
+
+function confirmPlayerSelect() {
+  if (!playerSelectTarget) {
+    return;
+  }
+  const side = playerSelectTarget;
+  const index = getCurrentPitcherIndex(side);
+  const select = $("playerRegistrySelect");
+  let player = getRegistryPlayer(select.value);
+  if (select.value === "__new__") {
+    player = registerPlayer($("playerRegistryName").value, $("playerRegistryJersey").value);
+  }
+  if (!player) {
+    $("playerSelectError").textContent = "選手を登録できません。選手名を入力してください。";
+    $("playerSelectError").hidden = false;
+    return;
+  }
+  const otherSide = side === "A" ? "B" : "A";
+  if ((state["pitcherPlayerIds" + otherSide] || []).includes(player.id)) {
+    $("playerSelectError").textContent = "同じ試合の反対側で使用中の選手は選べません。";
+    $("playerSelectError").hidden = false;
+    return;
+  }
+  state["pitcherPlayerIds" + side][index] = player.id;
+  state["pitcherNames" + side][index] = player.name;
+  syncSideTotals(side);
+  scheduleSave();
+  renderLapHistory(side);
+  playerSelectTarget = null;
+  $("playerSelectDialog").close();
+}
+
+$("gameInfoButton").addEventListener("click", openGameInfoDialog);
+$("closeGameInfo").addEventListener("click", () => $("gameInfoDialog").close());
+$("cancelGameInfo").addEventListener("click", () => $("gameInfoDialog").close());
+$("saveGameInfo").addEventListener("click", saveGameInfoOnly);
+$("saveGameAndNext").addEventListener("click", saveGameAndNext);
+$("gameHistoryButton").addEventListener("click", () => {
+  renderGameHistory();
+  $("gameHistoryDialog").showModal();
+});
+$("closeGameHistory").addEventListener("click", () => $("gameHistoryDialog").close());
+$("closeGameHistoryBottom").addEventListener("click", () => $("gameHistoryDialog").close());
+$("cancelHistoryEdit").addEventListener("click", () => $("historyEditDialog").close());
+$("closeHistoryEdit").addEventListener("click", () => $("historyEditDialog").close());
+$("saveHistoryEdit").addEventListener("click", () => {
+  try {
+    saveHistoryEdit();
+  } catch (error) {
+    showHistoryEditError(error instanceof Error ? error.message : "訂正を保存できませんでした。");
+  }
+});
+$("exportBackupButton").addEventListener("click", exportBackup);
+$("importBackupButton").addEventListener("click", () => $("backupFileInput").click());
+$("backupFileInput").addEventListener("change", (event) => {
+  const file = event.target.files?.[0];
+  if (!file) {
+    return;
+  }
+  const reader = new FileReader();
+  reader.addEventListener("load", () => importBackupText(String(reader.result || "")));
+  reader.addEventListener("error", () => showSaveError("バックアップファイルを読み込めませんでした。"));
+  reader.readAsText(file);
+  event.target.value = "";
+});
+document.querySelectorAll("[data-select-pitcher]").forEach((button) => {
+  button.addEventListener("click", () => openPlayerSelectDialog(button.dataset.selectPitcher));
+});
+$("cancelPlayerSelect").addEventListener("click", () => {
+  playerSelectTarget = null;
+  $("playerSelectDialog").close();
+});
+$("closePlayerSelect").addEventListener("click", () => {
+  playerSelectTarget = null;
+  $("playerSelectDialog").close();
+});
+$("confirmPlayerSelect").addEventListener("click", confirmPlayerSelect);
 
 /* ==================================================
    PWA install
@@ -2574,11 +3724,15 @@ if ("serviceWorker" in navigator) {
 initDigits("countA");
 initDigits("countB");
 renderAll();
+renderGameInfoSummary();
 
 if (stateNeedsMigration) {
   // 旧 v3 データも、初回表示時に未設定分を含む形式へ移行して保存する。
   saveDirty = true;
   flushSave();
+}
+if (stateDataWarning) {
+  showSaveError(stateDataWarning);
 }
 
 /*
