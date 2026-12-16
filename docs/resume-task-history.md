@@ -114,3 +114,15 @@
 - PR状態: Draft PR [#22](https://github.com/refrain62/baseball-pitch-counter/pull/22) はCLEAN / MERGEABLE、Workers Builds成功。週次点検ではマージ・本番反映しない。
 - HTTP確認: Wranglerローカル配信の `/counter/` が200を返し、HSTS、CSP、COOP、CORP、Permissions-Policy、nosniff、X-Frame-Options、Referrer-Policyを確認。
 - 未実施理由: 実装・テスト担当に指定された `gpt-5.6-luna` が利用可能モデル一覧になく、代替モデルを選択しなかった。IABブラウザも利用できなかった。
+
+## PC-002 投手再登板
+
+- 状態: 実装・独立敵対的レビュー・ローカル検証済み。Draft PR #34 のCI成功・統合待ち。
+- 仕様: [投手再登板](./specs/pitcher-reentry.md)
+- 実装コミット: f461117。
+- 実装PR: [#34](https://github.com/refrain62/baseball-pitch-counter/pull/34)。
+- 実施内容: 内部IDと現在投手参照、登板順履歴を分離。同回・別回の再登板で同一投手へ合算し、旧v3の球数・未設定分・overflowを保持。任意表示名/背番号、999球上限、100人上限時の既存投手選択に対応。
+- 敵対的レビュー: 破損した空ID配列による初期化失敗を先行修正。overflow時の交代先番号ずれ、表示名とIDの切出し範囲ずれを修正。最終独立レビューでCritical / Highなし。
+- 自動検証: pnpm test 13件成功、pnpm build成功、git diff --check成功。管理担当もテスト・ビルドを再実行して成功。
+- 画面検証: 専用ローカル環境で1人目→新規投手→1人目へ戻り同回加算、再読み込み後の現在投手/累計維持を確認。360px幅の交代ダイアログで選択/入力/キャンセルと収まりを確認。
+- 環境制約: Wrangler devはspawn UNKNOWNで起動不可のため、画面検証はNodeの静的サーバーで実施。pnpm buildはdry-run成功（ログ出力先を作業領域内へ指定）。本番デプロイは実施していない。
