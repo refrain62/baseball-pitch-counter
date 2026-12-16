@@ -23,8 +23,8 @@
 <link rel="manifest" href="/counter/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/counter/icons/apple-touch-icon.png">
 <link rel="icon" href="/counter/icons/icon-192.png" type="image/png">
-<link rel="stylesheet" href="/counter/counter.css?v=58">
-<script src="/counter/counter.js?v=52" defer></script>
+<link rel="stylesheet" href="/counter/counter.css?v=59">
+<script src="/counter/counter.js?v=53" defer></script>
 </head>
 <body>
 <main class="app">
@@ -78,6 +78,8 @@
         <span class="count-unit">球</span>
         <p class="sr-only current-inning-note" id="inningMetaA">1回の投球数をチップから訂正できます</p>
       </div>
+      <p class="daily-pitch-meta" id="dailyPitchMetaA" aria-live="polite"></p>
+      <button class="daily-limit-button" type="button" data-daily-limit="A" aria-haspopup="dialog" aria-controls="dailyLimitDialog">日次上限を設定</button>
 
       <button class="pitch-button" type="button" data-plus="A" aria-label="1塁側を1球増やす">
         <img class="count-ball-image" src="/counter/images/baseball-count-button.png" alt="" width="210" height="75" aria-hidden="true">
@@ -137,6 +139,8 @@
         <span class="count-unit">球</span>
         <p class="sr-only current-inning-note" id="inningMetaB">1回の投球数をチップから訂正できます</p>
       </div>
+      <p class="daily-pitch-meta" id="dailyPitchMetaB" aria-live="polite"></p>
+      <button class="daily-limit-button" type="button" data-daily-limit="B" aria-haspopup="dialog" aria-controls="dailyLimitDialog">日次上限を設定</button>
 
       <button class="pitch-button" type="button" data-plus="B" aria-label="3塁側を1球増やす">
         <img class="count-ball-image" src="/counter/images/baseball-count-button.png" alt="" width="210" height="75" aria-hidden="true">
@@ -362,6 +366,8 @@
     </select>
     <label for="playerChangeNameInput">表示名・背番号（新規のみ任意）</label>
     <input id="playerChangeNameInput" type="text" maxlength="24" autocomplete="off" placeholder="例：田中 / 10">
+    <label for="playerChangeDailyLimit">日次上限（新規のみ任意）</label>
+    <input id="playerChangeDailyLimit" type="number" min="1" max="99999" step="1" inputmode="numeric" placeholder="未設定は上限なし">
     <p id="playerChangeError" class="player-change-error" role="alert" hidden></p>
   </div>
   <p id="playerChangeLimit" hidden></p>
@@ -384,11 +390,28 @@
     <input id="playerRegistryName" type="text" maxlength="24" autocomplete="off" placeholder="例：田中">
     <label for="playerRegistryJersey">背番号（任意）</label>
     <input id="playerRegistryJersey" type="text" maxlength="8" autocomplete="off" placeholder="例：10">
+    <label for="playerRegistryDailyLimit">日次上限（任意）</label>
+    <input id="playerRegistryDailyLimit" type="number" min="1" max="99999" step="1" inputmode="numeric" placeholder="未設定は上限なし">
   </div>
   <p id="playerSelectError" class="dialog-error" role="alert" hidden></p>
   <div class="dialog-actions">
     <button id="cancelPlayerSelect" class="dialog-cancel" type="button">キャンセル</button>
     <button id="confirmPlayerSelect" class="dialog-confirm" type="button">この投手を選択</button>
+  </div>
+</dialog>
+
+<dialog id="dailyLimitDialog" class="dialog daily-limit-dialog">
+  <div class="dialog-heading">
+    <div><p class="dialog-eyebrow">DAILY LIMIT</p><h2>日次上限を設定</h2></div>
+    <button class="dialog-close-icon" id="closeDailyLimit" type="button" aria-label="日次上限設定を閉じる">×</button>
+  </div>
+  <p id="dailyLimitLead" class="player-select-lead"></p>
+  <label for="dailyLimitInput">上限（任意）</label>
+  <input id="dailyLimitInput" type="number" min="1" max="99999" step="1" inputmode="numeric" placeholder="未設定は上限なし">
+  <p id="dailyLimitError" class="dialog-error" role="alert" hidden></p>
+  <div class="dialog-actions">
+    <button id="cancelDailyLimit" class="dialog-cancel" type="button">キャンセル</button>
+    <button id="confirmDailyLimit" class="dialog-confirm" type="button">保存する</button>
   </div>
 </dialog>
 

@@ -1,13 +1,13 @@
 "use strict";
 
 const CACHE_NAME =
-  "pitch-counter-shell-v64";
+  "pitch-counter-shell-v65";
 
 const APP_SHELL = [
   "/counter/",
 
-  "/counter/counter.css?v=58",
-  "/counter/counter.js?v=52",
+  "/counter/counter.css?v=59",
+  "/counter/counter.js?v=53",
 
   "/counter/manifest.webmanifest",
 

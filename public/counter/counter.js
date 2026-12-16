@@ -12,6 +12,7 @@ const MAX_SAVED_GAMES = 100;
 const MAX_NAME_LENGTH = 12;
 const MAX_GAME_MEMO_LENGTH = 500;
 const MAX_SCORE = 9999;
+const MAX_DAILY_LIMIT = 99999;
 const MAX_PLAYER_ID_SEQUENCE = 1_000_000_000;
 // localStorage の破損データを JSON.parse する前に入力サイズを制限する。
 const MAX_SAVED_STATE_LENGTH = 2_000_000;
@@ -507,6 +508,27 @@ function normalizePlayerRegistryJersey(value) {
   return typeof value === "string" ? value.trim().slice(0, 8) : "";
 }
 
+function normalizeDailyLimit(value) {
+  if (value === null || value === undefined || value === "") {
+    return null;
+  }
+  const limit = toNumber(value);
+  return Number.isSafeInteger(limit) && limit > 0 && limit <= MAX_DAILY_LIMIT
+    ? limit
+    : null;
+}
+
+function parseDailyLimitInput(value) {
+  const text = String(value ?? "").trim();
+  if (!text) {
+    return { ok: true, value: null, error: "" };
+  }
+  const limit = normalizeDailyLimit(text);
+  return limit === null
+    ? { ok: false, value: null, error: `日次上限は1〜${MAX_DAILY_LIMIT}の整数で入力してください。` }
+    : { ok: true, value: limit, error: "" };
+}
+
 function getLocalDateString() {
   const date = new Date();
   const year = date.getFullYear();
@@ -565,15 +587,15 @@ function normalizeGameMeta(meta, fallbackDate = null) {
   };
 }
 
-function createRegistryId(usedIds) {
-  let sequence = Number.isSafeInteger(toNumber(state.playerRegistrySequence))
-    ? Math.min(MAX_PLAYER_ID_SEQUENCE - 1, Math.max(0, toNumber(state.playerRegistrySequence)))
+function createRegistryId(usedIds, targetState = state) {
+  let sequence = Number.isSafeInteger(toNumber(targetState.playerRegistrySequence))
+    ? Math.min(MAX_PLAYER_ID_SEQUENCE - 1, Math.max(0, toNumber(targetState.playerRegistrySequence)))
     : 0;
   for (let attempt = 0; attempt < MAX_PLAYER_ID_SEQUENCE; attempt += 1) {
     sequence = (sequence % MAX_PLAYER_ID_SEQUENCE) + 1;
     const id = `player-${sequence}`;
     if (!usedIds.has(id)) {
-      state.playerRegistrySequence = sequence;
+      targetState.playerRegistrySequence = sequence;
       return id;
     }
   }
@@ -591,25 +613,27 @@ function normalizePlayerRegistry() {
   const source = Array.isArray(state.playerRegistry)
     ? state.playerRegistry
     : [];
+  const warnOnRepair = stateLoadedFromStorage || source.length > 0;
   const registry = [];
   const registryById = new Map();
   const usedIds = new Set();
   source.forEach((entry) => {
     if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
       stateNeedsMigration = true;
-      stateDataWarning = stateDataWarning || "選手登録簿の一部を読み込めませんでした。バックアップを確認してください。";
+      if (warnOnRepair) stateDataWarning = stateDataWarning || "選手登録簿の一部を読み込めませんでした。バックアップを確認してください。";
       return;
     }
     const id = normalizePlayerRegistryId(entry.id);
     if (!id || usedIds.has(id)) {
       stateNeedsMigration = true;
-      stateDataWarning = stateDataWarning || "選手登録簿に不正または重複したIDがあります。バックアップを確認してください。";
+      if (warnOnRepair) stateDataWarning = stateDataWarning || "選手登録簿に不正または重複したIDがあります。バックアップを確認してください。";
       return;
     }
     const normalized = {
       id,
       name: normalizePlayerRegistryName(entry.name),
-      jersey: normalizePlayerRegistryJersey(entry.jersey)
+      jersey: normalizePlayerRegistryJersey(entry.jersey),
+      dailyLimit: normalizeDailyLimit(entry.dailyLimit)
     };
     usedIds.add(id);
     registry.push(normalized);
@@ -631,12 +655,12 @@ function normalizePlayerRegistry() {
         ref = createRegistryId(usedIds);
         const name = normalizePlayerRegistryName(names[index]) ||
           `${side === "A" ? "1塁側" : "3塁側"} ${index + 1}人目`;
-        const entry = { id: ref, name, jersey: "" };
+        const entry = { id: ref, name, jersey: "", dailyLimit: null };
         usedIds.add(ref);
         registry.push(entry);
         registryById.set(ref, entry);
         stateNeedsMigration = true;
-        stateDataWarning = stateDataWarning || "投手と選手登録簿の参照を修復しました。バックアップを確認してください。";
+        if (warnOnRepair) stateDataWarning = stateDataWarning || "投手と選手登録簿の参照を修復しました。バックアップを確認してください。";
       } else if (!existing.name && names[index]) {
         existing.name = normalizePlayerRegistryName(names[index]);
       }
@@ -696,19 +720,21 @@ function getRegistryPlayer(playerId) {
     : null;
 }
 
-function registerPlayer(name = "", jersey = "") {
-  if (!Array.isArray(state.playerRegistry) || state.playerRegistry.length >= MAX_PLAYER_REGISTRY) {
+function registerPlayer(name = "", jersey = "", dailyLimit = null, targetState = state) {
+  if (!Array.isArray(targetState.playerRegistry) || targetState.playerRegistry.length >= MAX_PLAYER_REGISTRY) {
     return null;
   }
   const id = createRegistryId(
-    new Set(state.playerRegistry.map((player) => player.id))
+    new Set(targetState.playerRegistry.map((player) => player.id)),
+    targetState
   );
   const player = {
     id,
-    name: normalizePlayerRegistryName(name) || `登録選手${state.playerRegistry.length + 1}`,
-    jersey: normalizePlayerRegistryJersey(jersey)
+    name: normalizePlayerRegistryName(name) || `登録選手${targetState.playerRegistry.length + 1}`,
+    jersey: normalizePlayerRegistryJersey(jersey),
+    dailyLimit: normalizeDailyLimit(dailyLimit)
   };
-  state.playerRegistry.push(player);
+  targetState.playerRegistry.push(player);
   return player;
 }
 
@@ -860,6 +886,7 @@ function updateDigits(side) {
     "aria-label",
     `${name} ${value}球`
   );
+  renderDailyPitchMeta(side);
 }
 
 function renderNames() {
@@ -957,22 +984,31 @@ function getPitcherTotal(side, index) {
     .reduce((total, count) => total + normalizeCount(count), 0);
 }
 
-function syncSideTotals(side) {
+function syncSideTotalsForState(targetState, side) {
   const lapsKey = "laps" + side;
   const unassignedKey = "unassigned" + side;
-  const innings = getInnings(side);
+  const innings = Array.isArray(targetState["innings" + side])
+    ? targetState["innings" + side]
+    : [];
 
-  state[lapsKey] = innings
+  targetState[lapsKey] = innings
     .map((counts, index) =>
-      getPitcherUnassigned(side, index) +
+      normalizeCount(targetState[unassignedKey]?.[index]) +
       counts.reduce((total, count) => total + normalizeCount(count), 0)
     );
-  state[side] = getPitcherTotal(side, getCurrentPitcherIndex(side));
+  const currentIndex = Array.isArray(targetState["pitcherIds" + side])
+    ? Math.max(0, targetState["pitcherIds" + side].indexOf(targetState["currentPitcher" + side]))
+    : 0;
+  targetState[side] = targetState[lapsKey][currentIndex] || 0;
 
   // 交代済み投手の配列長を laps と揃え、保存時の対応関係を固定する。
-  state[unassignedKey] = innings.map((_, index) =>
-    getPitcherUnassigned(side, index)
+  targetState[unassignedKey] = innings.map((_, index) =>
+    normalizeCount(targetState[unassignedKey]?.[index])
   );
+}
+
+function syncSideTotals(side) {
+  syncSideTotalsForState(state, side);
 }
 
 function renderInningMeta(side) {
@@ -1214,6 +1250,43 @@ function renderAll() {
   renderInningMeta("B");
   renderLapHistory("A");
   renderLapHistory("B");
+}
+
+function renderDailyPitchMeta(side) {
+  const target = $("dailyPitchMeta" + side);
+  if (!target) {
+    return;
+  }
+  const index = getCurrentPitcherIndex(side);
+  const playerId = getPitcherPlayerId(side, index);
+  const player = getRegistryPlayer(playerId);
+  const summary = getDailyPitchSummary(playerId);
+  const gameTotal = getPitcherTotal(side, index);
+  target.classList.toggle("daily-pitch-warning", summary.status === "reached" || summary.status === "exceeded");
+  target.classList.toggle("daily-pitch-incomplete", summary.incomplete);
+  if (summary.status === "unknown-date") {
+    target.textContent = `試合合計 ${gameTotal}球・日付不明のため当日合算対象外`;
+    return;
+  }
+  const limitText = summary.limit === null ? "なし" : `${summary.limit}球`;
+  const remainingText = summary.incomplete
+    ? "不明（確認できた分のみ）"
+    : summary.remaining === null
+      ? "∞"
+      : summary.remaining < 0
+        ? "0球"
+        : `${summary.remaining}球`;
+  const warning = summary.status === "exceeded"
+    ? `・${Math.abs(summary.remaining)}球超過`
+    : summary.status === "reached"
+      ? "・日次上限に到達"
+      : "";
+  const note = summary.unknownDateExcluded
+    ? "・日付不明の履歴は集計対象外"
+    : summary.incomplete
+      ? "・一部履歴を特定できず"
+      : "";
+  target.textContent = `${player?.name || "現在投手"}：試合合計 ${gameTotal}球・当日合計 ${summary.total}球・上限 ${limitText}・残り ${remainingText}${warning}${note}`;
 }
 
 /* ==================================================
@@ -1644,7 +1717,7 @@ function getNextPitcherId(side) {
   return id;
 }
 
-function switchPitcher(side, selectedId = "__new__", displayName = "") {
+function switchPitcher(side, selectedId = "__new__", displayName = "", dailyLimit = "") {
   if (state[side] <= 0) {
     return { ok: false, error: "現在の投手が0球です。" };
   }
@@ -1668,29 +1741,55 @@ function switchPitcher(side, selectedId = "__new__", displayName = "") {
       };
     }
 
-    nextId = getNextPitcherId(side);
+    const useCandidate = typeof cloneJson === "function" &&
+      typeof commitStateCandidate === "function";
+    const candidate = useCandidate ? cloneJson(state) : state;
+    const candidateIds = candidate[idsKey];
+    nextId = candidateIds[candidateIds.length - 1] || `${side}-1`;
+    let suffix = candidateIds.length + 1;
+    nextId = `${side}-${suffix}`;
+    while (candidateIds.includes(nextId)) {
+      suffix += 1;
+      nextId = `${side}-${suffix}`;
+    }
     const registeredId = selectsRegisteredPlayer ? selectedId : "";
     const usedPlayerIds = new Set([
-      ...(state["pitcherPlayerIds" + side] || []),
-      ...(state["pitcherPlayerIds" + (side === "A" ? "B" : "A")] || [])
+      ...(candidate["pitcherPlayerIds" + side] || []),
+      ...(candidate["pitcherPlayerIds" + (side === "A" ? "B" : "A")] || [])
     ]);
-    let player = registeredId ? getRegistryPlayer(registeredId) : null;
+    let player = registeredId
+      ? candidate.playerRegistry?.find((entry) => entry.id === registeredId)
+      : null;
     if (registeredId && (!player || usedPlayerIds.has(registeredId))) {
       return { ok: false, error: "選択した登録済み選手はこの試合で使用できません。" };
     }
     if (!player) {
-      player = registerPlayer(displayName);
+      const parsedLimit = parseDailyLimitInput(dailyLimit);
+      if (!parsedLimit.ok) {
+        return { ok: false, error: parsedLimit.error };
+      }
+      player = registerPlayer(displayName, "", parsedLimit.value, candidate);
     }
     if (!player) {
       return { ok: false, error: "選手登録簿が上限に達しています。" };
     }
-    state[idsKey].push(nextId);
-    state[namesKey].push(normalizePitcherName(displayName));
-    state["pitcherPlayerIds" + side].push(player.id);
-    state["unassigned" + side].push(0);
-    state["innings" + side].push(
-      new Array(getCurrentInning(side)).fill(0)
+    candidate[idsKey].push(nextId);
+    candidate[namesKey].push(normalizePitcherName(displayName) || player.name);
+    candidate["pitcherPlayerIds" + side].push(player.id);
+    candidate["unassigned" + side].push(0);
+    candidate["innings" + side].push(
+      new Array(candidate["inning" + side]).fill(0)
     );
+    candidate[orderKey].push(nextId);
+    if (candidate[orderKey].length > MAX_SAVED_PITCHERS) {
+      candidate[orderKey].splice(0, candidate[orderKey].length - MAX_SAVED_PITCHERS);
+    }
+    candidate["currentPitcher" + side] = nextId;
+    syncSideTotalsForState(candidate, side);
+    if (useCandidate && !commitStateCandidate(candidate)) {
+      return { ok: false, error: lastSaveError || "選手交代を保存できませんでした。" };
+    }
+    return { ok: true, id: nextId, index: getCurrentPitcherIndex(side) };
   } else if (!getPitcherIds(side).includes(nextId)) {
     return { ok: false, error: "選択した投手を読み込めません。" };
   }
@@ -1752,15 +1851,19 @@ function renderPlayerChangeOptions(side) {
     ? playerChangeTargetSelect.options[1]?.value || "__new__"
     : "__new__";
   playerChangeNameInput.value = "";
+  $("playerChangeDailyLimit").value = "";
   playerChangeNameInput.disabled = newOption.disabled || playerChangeTargetSelect.value !== "__new__";
+  $("playerChangeDailyLimit").disabled = playerChangeNameInput.disabled;
   setPlayerChangeError("");
 }
 
 playerChangeTargetSelect.addEventListener("change", () => {
   const isNew = playerChangeTargetSelect.value === "__new__";
   playerChangeNameInput.disabled = !isNew;
+  $("playerChangeDailyLimit").disabled = !isNew;
   if (!isNew) {
     playerChangeNameInput.value = "";
+    $("playerChangeDailyLimit").value = "";
   }
   setPlayerChangeError("");
 });
@@ -1844,7 +1947,8 @@ $("confirmPlayerChange").addEventListener(
     const result = switchPitcher(
       side,
       selectedId,
-      playerChangeNameInput.value
+      playerChangeNameInput.value,
+      $("playerChangeDailyLimit").value
     );
     if (!result.ok) {
       setPlayerChangeError(result.error);
@@ -2544,6 +2648,172 @@ function syncSnapshotTotals(snapshot, side) {
   snapshot[side] = snapshot["laps" + side][currentIndex] || 0;
 }
 
+function getSnapshotPitcherTotal(snapshot, side, index) {
+  const unassigned = snapshot["unassigned" + side]?.[index];
+  const counts = snapshot["innings" + side]?.[index];
+  if (!Number.isSafeInteger(unassigned) || !Array.isArray(counts)) {
+    return { total: 0, valid: false };
+  }
+  if (unassigned < 0 || unassigned > MAX_COUNT ||
+      counts.some((count) => !Number.isSafeInteger(count) || count < 0 || count > MAX_COUNT)) {
+    return { total: 0, valid: false };
+  }
+  const total = unassigned + counts.reduce((sum, count) => sum + count, 0);
+  return { total, valid: total <= MAX_COUNT };
+}
+
+function getOverflowPitcherTotal(overflow, index) {
+  const unassigned = overflow?.unassigned?.[index];
+  const counts = overflow?.innings?.[index];
+  if (!Number.isSafeInteger(unassigned) || !Array.isArray(counts)) {
+    return { total: 0, valid: false };
+  }
+  if (unassigned < 0 || unassigned > MAX_COUNT ||
+      counts.some((count) => !Number.isSafeInteger(count) || count < 0 || count > MAX_COUNT)) {
+    return { total: 0, valid: false };
+  }
+  const total = unassigned + counts.reduce((sum, count) => sum + count, 0);
+  return { total, valid: total <= MAX_COUNT };
+}
+
+function collectDailyPitchTotals(date = state.gameMeta?.date ?? null) {
+  const targetDate = date === null ? null : normalizeGameDate(date, null);
+  const totals = new Map();
+  const games = [];
+  const seenGameIds = new Set();
+  let incomplete = targetDate === null;
+  let unknownDateExcluded = false;
+
+  const addGame = (id, meta, snapshot) => {
+    if (typeof id !== "string" || !id || seenGameIds.has(id)) {
+      incomplete = true;
+      return;
+    }
+    seenGameIds.add(id);
+    if (meta?.date === null || normalizeGameDate(meta?.date, null) === null) {
+      incomplete = true;
+      unknownDateExcluded = true;
+    }
+    if (targetDate !== null && meta?.date === targetDate) {
+      games.push(snapshot);
+    }
+  };
+
+  (Array.isArray(state.savedGames) ? state.savedGames : []).forEach((game) => {
+    addGame(game?.id, game?.meta, game?.snapshot);
+  });
+  addGame(state.activeGameId, state.gameMeta, captureGameSnapshot(state));
+
+  const addRecord = (snapshot, side, index, ref, total, seenRefs) => {
+    if (seenRefs.has(ref)) {
+      incomplete = true;
+      return;
+    }
+    seenRefs.add(ref);
+    const player = getRegistryPlayer(ref);
+    if (!player) {
+      incomplete = true;
+      return;
+    }
+    const current = totals.get(ref) || 0;
+    totals.set(ref, current + total);
+  };
+
+  games.forEach((snapshot) => {
+    if (!validatePlainObject(snapshot)) {
+      incomplete = true;
+      return;
+    }
+    const seenRefs = new Set();
+    ["A", "B"].forEach((side) => {
+      const refs = snapshot["pitcherPlayerIds" + side];
+      const innings = snapshot["innings" + side];
+      if (!Array.isArray(refs) || !Array.isArray(innings) || refs.length !== innings.length) {
+        incomplete = true;
+        return;
+      }
+      refs.forEach((ref, index) => {
+        const result = getSnapshotPitcherTotal(snapshot, side, index);
+        if (!result.valid) {
+          incomplete = true;
+          return;
+        }
+        addRecord(snapshot, side, index, ref, result.total, seenRefs);
+      });
+
+      const overflow = snapshot["overflow" + side];
+      if (!overflow) {
+        return;
+      }
+      if (overflow.discarded > 0) {
+        incomplete = true;
+      }
+      const overflowRefs = Array.isArray(overflow.pitcherPlayerIds)
+        ? overflow.pitcherPlayerIds
+        : [];
+      const overflowInnings = Array.isArray(overflow.innings)
+        ? overflow.innings
+        : [];
+      const declaredOverflowCount = Number.isSafeInteger(overflow.count)
+        ? overflow.count
+        : 0;
+      if (declaredOverflowCount > MAX_SAVED_PITCHERS) {
+        incomplete = true;
+      }
+      const overflowLength = Math.min(
+        MAX_SAVED_PITCHERS,
+        Math.max(overflowRefs.length, overflowInnings.length, declaredOverflowCount)
+      );
+      for (let index = 0; index < overflowLength; index += 1) {
+        const result = getOverflowPitcherTotal(overflow, index);
+        if (!result.valid || typeof overflowRefs[index] !== "string") {
+          incomplete = true;
+          continue;
+        }
+        addRecord(snapshot, side, index, overflowRefs[index], result.total, seenRefs);
+      }
+    });
+  });
+
+  return { date: targetDate, totals, incomplete, unknownDateExcluded };
+}
+
+function getDailyPitchSummary(playerId, date = state.gameMeta?.date ?? null) {
+  const result = collectDailyPitchTotals(date);
+  const player = getRegistryPlayer(playerId);
+  const limit = normalizeDailyLimit(player?.dailyLimit);
+  const total = result.totals.get(playerId) || 0;
+  if (result.date === null) {
+    return { date: null, total: 0, limit, remaining: limit, status: "unknown-date", incomplete: true, unknownDateExcluded: true };
+  }
+  if (!player) {
+    return { date: result.date, total, limit: null, remaining: null, status: "unknown-player", incomplete: true, unknownDateExcluded: result.unknownDateExcluded };
+  }
+  if (limit === null) {
+    return { date: result.date, total, limit: null, remaining: null, status: "unlimited", incomplete: result.incomplete, unknownDateExcluded: result.unknownDateExcluded };
+  }
+  const remaining = limit - total;
+  const status = remaining < 0 ? "exceeded" : remaining === 0 ? "reached" : "active";
+  return { date: result.date, total, limit, remaining, status, incomplete: result.incomplete, unknownDateExcluded: result.unknownDateExcluded };
+}
+
+function setPlayerDailyLimit(playerId, raw) {
+  const parsed = parseDailyLimitInput(raw);
+  if (!parsed.ok) {
+    return { ok: false, error: parsed.error };
+  }
+  const candidate = cloneJson(state);
+  const player = candidate.playerRegistry?.find((entry) => entry.id === playerId);
+  if (!player) {
+    return { ok: false, error: "選手登録簿に対象選手がありません。" };
+  }
+  player.dailyLimit = parsed.value;
+  if (!commitStateCandidate(candidate)) {
+    return { ok: false, error: lastSaveError || "日次上限を保存できませんでした。" };
+  }
+  return { ok: true, error: "" };
+}
+
 function validatePlainObject(value) {
   return value && typeof value === "object" && !Array.isArray(value) &&
     Object.getPrototypeOf(value) === Object.prototype;
@@ -2587,7 +2857,7 @@ function validateBackupState(candidate) {
   const registryIds = new Set();
   for (const player of candidate.playerRegistry) {
     if (!validatePlainObject(player) ||
-        Object.keys(player).some((key) => !["id", "name", "jersey"].includes(key)) ||
+        Object.keys(player).some((key) => !["id", "name", "jersey", "dailyLimit"].includes(key)) ||
         typeof player.id !== "string" ||
         typeof player.name !== "string" ||
         typeof player.jersey !== "string" ||
@@ -2596,6 +2866,8 @@ function validateBackupState(candidate) {
         player.id.length > 64 ||
         player.name.length > 24 ||
         player.jersey.length > 8 ||
+        (player.dailyLimit !== undefined && player.dailyLimit !== null &&
+          normalizeDailyLimit(player.dailyLimit) !== player.dailyLimit) ||
         registryIds.has(player.id)) {
       return "選手登録簿に不正または重複したIDがあります。";
     }
@@ -3258,8 +3530,16 @@ function openPlayerSelectDialog(side) {
   select.value = "__new__";
   $("playerRegistryName").value = "";
   $("playerRegistryJersey").value = "";
+  $("playerRegistryDailyLimit").value = "";
   $("playerSelectError").hidden = true;
   $("playerSelectDialog").showModal();
+}
+
+function syncPlayerRegistryDailyLimitField() {
+  const player = getRegistryPlayer($("playerRegistrySelect").value);
+  $("playerRegistryDailyLimit").value = player?.dailyLimit === null || player?.dailyLimit === undefined
+    ? ""
+    : String(player.dailyLimit);
 }
 
 function confirmPlayerSelect() {
@@ -3269,28 +3549,82 @@ function confirmPlayerSelect() {
   const side = playerSelectTarget;
   const index = getCurrentPitcherIndex(side);
   const select = $("playerRegistrySelect");
-  let player = getRegistryPlayer(select.value);
+  const selectedId = select.value;
+  const candidate = cloneJson(state);
+  const candidatePlayer = candidate.playerRegistry?.find((entry) => entry.id === selectedId);
+  let player = candidatePlayer;
+  const parsedLimit = parseDailyLimitInput($("playerRegistryDailyLimit").value);
+  if (!parsedLimit.ok) {
+    $("playerSelectError").textContent = parsedLimit.error;
+    $("playerSelectError").hidden = false;
+    return;
+  }
+  const otherSide = side === "A" ? "B" : "A";
+  if (player && (candidate["pitcherPlayerIds" + otherSide] || []).includes(player.id)) {
+    $("playerSelectError").textContent = "同じ試合の反対側で使用中の選手は選べません。";
+    $("playerSelectError").hidden = false;
+    return;
+  }
   if (select.value === "__new__") {
-    player = registerPlayer($("playerRegistryName").value, $("playerRegistryJersey").value);
+    player = registerPlayer(
+      $("playerRegistryName").value,
+      $("playerRegistryJersey").value,
+      parsedLimit.value,
+      candidate
+    );
+  } else if (player) {
+    // 既存選手の空欄は、選択だけで設定を消さないため現設定を維持する。
+    if (String($("playerRegistryDailyLimit").value).trim()) {
+      player.dailyLimit = parsedLimit.value;
+    }
   }
   if (!player) {
     $("playerSelectError").textContent = "選手を登録できません。選手名を入力してください。";
     $("playerSelectError").hidden = false;
     return;
   }
-  const otherSide = side === "A" ? "B" : "A";
-  if ((state["pitcherPlayerIds" + otherSide] || []).includes(player.id)) {
-    $("playerSelectError").textContent = "同じ試合の反対側で使用中の選手は選べません。";
+  candidate["pitcherPlayerIds" + side][index] = player.id;
+  candidate["pitcherNames" + side][index] = player.name;
+  syncSideTotalsForState(candidate, side);
+  if (!commitStateCandidate(candidate)) {
+    $("playerSelectError").textContent = lastSaveError || "選手設定を保存できませんでした。";
     $("playerSelectError").hidden = false;
     return;
   }
-  state["pitcherPlayerIds" + side][index] = player.id;
-  state["pitcherNames" + side][index] = player.name;
-  syncSideTotals(side);
-  scheduleSave();
-  renderLapHistory(side);
   playerSelectTarget = null;
   $("playerSelectDialog").close();
+}
+
+let dailyLimitTarget = null;
+
+function openDailyLimitDialog(side) {
+  const playerId = getPitcherPlayerId(side, getCurrentPitcherIndex(side));
+  const player = getRegistryPlayer(playerId);
+  if (!player) {
+    showSaveError("現在投手を選手登録簿から確認できません。");
+    return;
+  }
+  dailyLimitTarget = playerId;
+  $("dailyLimitLead").textContent = `${player.name || "現在投手"}の日次上限を設定します。空欄で上限なしになります。`;
+  $("dailyLimitInput").value = player.dailyLimit === null || player.dailyLimit === undefined
+    ? ""
+    : String(player.dailyLimit);
+  $("dailyLimitError").hidden = true;
+  $("dailyLimitDialog").showModal();
+}
+
+function confirmDailyLimit() {
+  if (!dailyLimitTarget) {
+    return;
+  }
+  const result = setPlayerDailyLimit(dailyLimitTarget, $("dailyLimitInput").value);
+  if (!result.ok) {
+    $("dailyLimitError").textContent = result.error;
+    $("dailyLimitError").hidden = false;
+    return;
+  }
+  dailyLimitTarget = null;
+  $("dailyLimitDialog").close();
 }
 
 $("gameInfoButton").addEventListener("click", openGameInfoDialog);
@@ -3329,6 +3663,9 @@ $("backupFileInput").addEventListener("change", (event) => {
 document.querySelectorAll("[data-select-pitcher]").forEach((button) => {
   button.addEventListener("click", () => openPlayerSelectDialog(button.dataset.selectPitcher));
 });
+document.querySelectorAll("[data-daily-limit]").forEach((button) => {
+  button.addEventListener("click", () => openDailyLimitDialog(button.dataset.dailyLimit));
+});
 $("cancelPlayerSelect").addEventListener("click", () => {
   playerSelectTarget = null;
   $("playerSelectDialog").close();
@@ -3337,6 +3674,16 @@ $("closePlayerSelect").addEventListener("click", () => {
   playerSelectTarget = null;
   $("playerSelectDialog").close();
 });
+$("playerRegistrySelect").addEventListener("change", syncPlayerRegistryDailyLimitField);
+$("cancelDailyLimit").addEventListener("click", () => {
+  dailyLimitTarget = null;
+  $("dailyLimitDialog").close();
+});
+$("closeDailyLimit").addEventListener("click", () => {
+  dailyLimitTarget = null;
+  $("dailyLimitDialog").close();
+});
+$("confirmDailyLimit").addEventListener("click", confirmDailyLimit);
 $("confirmPlayerSelect").addEventListener("click", confirmPlayerSelect);
 
 /* ==================================================
