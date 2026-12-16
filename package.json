@@ -4,7 +4,7 @@
   "version": "1.0.0",
   "packageManager": "pnpm@10.26.0",
   "scripts": {
-    "test": "node --check public/assets/site.js && node --check public/counter/counter.js && node --check public/counter/sw.js && node --test test/security-hardening.test.js",
+    "test": "node --check public/assets/site.js && node --check public/counter/counter.js && node --check public/counter/sw.js && node --test test/security-hardening.test.js test/game-results.test.js test/daily-pitch-limits.test.js",
     "build": "wrangler deploy --dry-run",
     "dev": "wrangler dev",
     "deploy": "wrangler deploy"
