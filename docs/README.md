@@ -12,3 +12,4 @@
 - [PC-003: 試合保存・履歴・共通選手登録](./specs/game-results.md)
 - [PC-004: 同日合算・日次上限](./specs/daily-pitch-limits.md)
 - [再開タスク一覧](./resume-task-list.md) / [作業履歴](./resume-task-history.md)
+- [LP-001: 機能説明の更新](./specs/lp-game-features.md)
