@@ -32,3 +32,10 @@ Google does not use the old `meta keywords` tag for ranking. Keywords are theref
 - Prioritized the hero visual with `fetchpriority="high"`.
 - Lazy-loaded below-the-fold QR images.
 - Separated `/counter/` title/description from the LP to match search intent.
+
+## 機能追加時のLP説明確認
+
+- 実装完了時は `public/index.html` の導入文・ナレッジ・利用例・FAQが最新仕様と一致するか確認する。
+- 再登板、試合保存、同日合算などの主要機能をmeta description・OG/Twitter・WebApplicationのdescription/featureListにも反映する。
+- FAQの可視質問/回答とFAQPage JSON-LDは全件照合し、一致を確認する。
+- 保存範囲・リセット範囲・任意設定・データ移行とURL共有の違いを、実装以上に約束しない表現で説明する。

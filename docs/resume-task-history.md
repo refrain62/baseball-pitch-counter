@@ -153,3 +153,15 @@
 - 記録PR: [#35](https://github.com/refrain62/baseball-pitch-counter/pull/35)。仕様・台帳・アーキテクチャ・検証/レビュー記録のみを含み、実装コードは含めない。
 - ブランチ運用: 元ワークツリーの未コミット変更を保持し、develop起点の専用worktreeを機能ごとに作成。マージ承認待ちの間は検証済み前提コミットを取り込み、後続の独自コミットとレビューを分離。ユーザーの順次マージ承認後、レビュー/CI成功を確認して#34→#36→#37の順で統合した。mainへの変更や手動の本番デプロイは行っていない。
 - 環境: Wrangler devがspawn UNKNOWNで起動不可だったため、画面検証は専用ポートのローカル静的Nodeサーバーで実施。buildのWranglerログ出力先は作業領域内へ指定。依存導入ではネットワーク制限を除いて固定ロックファイルで導入した。
+
+## LP-001 LPの機能説明更新
+
+- 状態: 実装・検証・独立敵対的レビュー・CI完了。2026-12-17（日本時間）に実装PR #38をdevelopへ統合済み。
+- 仕様: [LP機能説明の更新](./specs/lp-game-features.md)。
+- 実装PR: [#38](https://github.com/refrain62/baseball-pitch-counter/pull/38)。実装コミット0bf06ea、マージ5b1f224180ce0ea777d8f5a0186212dc659057c5。
+- 監査結果: PC-002〜PC-004の実装後もLPは交代時に次投手を0球から開始する旧説明が残り、再登板・試合保存・同日合算の案内が不足していた。
+- 実施内容: public/index.htmlの導入文、ナレッジ、利用例、FAQ、meta description/OG/Twitter、WebSite/WebApplication/FAQPageの構造化データを同期。保存済み試合と進行中の同日合算、同じ登録選手を選ぶ条件、任意上限と超過後も記録可能、日付不明除外、現在試合だけのリセット、端末内保存、JSON復元先置換とURL共有/自動同期なしを説明した。
+- 敵対的レビュー: 上限を無制限整数に読める表現を修正し、進行中球数も含むことを明記。FAQ再生成時の既存WebSite/WebApplication欠落を修正。最終独立レビューでCritical / Highなし。
+- 検証: pnpm test 41件、pnpm build dry-run、git diff --check成功。JSON-LD2ブロックでWebSite/WebApplication/FAQPageの全3種を保持し、可視FAQ13件と質問/回答が完全一致。新機能featureListも管理担当・独立レビュアーが確認。
+- 変更範囲: 実装PRはpublic/index.htmlだけ。CSS/JS/画像/カウンター動作/パッケージは変更していない。元ワークツリーの未コミット変更も保持。
+- 運用: 機能完了時のLP本文・FAQ・meta/OG/Twitter/JSON-LD照合をdocs/SEO.mdに追加。仕様・台帳・レビュー記録は実装と別の記録PRへ分離する。
