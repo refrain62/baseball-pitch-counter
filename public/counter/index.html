@@ -23,8 +23,8 @@
 <link rel="manifest" href="/counter/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/counter/icons/apple-touch-icon.png">
 <link rel="icon" href="/counter/icons/icon-192.png" type="image/png">
-<link rel="stylesheet" href="/counter/counter.css?v=55">
-<script src="/counter/counter.js?v=49" defer></script>
+<link rel="stylesheet" href="/counter/counter.css?v=56">
+<script src="/counter/counter.js?v=50" defer></script>
 </head>
 <body>
 <main class="app">
@@ -233,7 +233,7 @@
 
     <section>
       <strong>選手交代（Lap）</strong>
-      <p>交代すると現在の投手を履歴へ保存し、新しい投手を0球から数え始めます。現在の投手カードや「N人目の投手」カードを開くと、未設定分・イニング別の球数を確認・訂正できます。</p>
+      <p>交代先で新しい投手または同じ側の登板済み投手を選べます。再登板では以前の球数へ合算し、現在の投手カードや「N人目の投手」カードから未設定分・イニング別の球数を確認・訂正できます。</p>
     </section>
 
     <section>
@@ -324,8 +324,17 @@
   <p id="playerChangePrompt">
     <strong id="playerChangeName"></strong> の現在の
     <strong id="playerChangeCount"></strong>球を交代履歴へ保存し、
-    新しい投手を <strong>0球</strong> から開始します。
+    選択した投手を現在投手にします。
   </p>
+  <div id="playerChangeFields" class="player-change-fields">
+    <label for="playerChangeTarget">交代先</label>
+    <select id="playerChangeTarget">
+      <option value="__new__">新しい投手（0球から開始）</option>
+    </select>
+    <label for="playerChangeNameInput">表示名・背番号（新規のみ任意）</label>
+    <input id="playerChangeNameInput" type="text" maxlength="24" autocomplete="off" placeholder="例：田中 / 10">
+    <p id="playerChangeError" class="player-change-error" role="alert" hidden></p>
+  </div>
   <p id="playerChangeLimit" hidden></p>
   <div class="dialog-actions">
     <button id="cancelPlayerChange" class="dialog-cancel" type="button">キャンセル</button>

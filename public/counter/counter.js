@@ -27,7 +27,16 @@ let state = {
   inningsA: [],
   inningsB: [],
   overflowA: null,
-  overflowB: null
+  overflowB: null,
+  // 投手固有IDと登板順を分離し、再登板時も同じ記録へ戻せるようにする。
+  pitcherIdsA: null,
+  pitcherIdsB: null,
+  pitcherOrderA: null,
+  pitcherOrderB: null,
+  currentPitcherA: null,
+  currentPitcherB: null,
+  pitcherNamesA: null,
+  pitcherNamesB: null
 };
 let stateNeedsMigration = false;
 
@@ -78,8 +87,8 @@ try {
       !Number.isInteger(toNumber(saved.inningB)) ||
       toNumber(saved.inningB) < 1 ||
       toNumber(saved.inningB) > MAX_INNING ||
-      (Array.isArray(saved.lapsA) && saved.lapsA.length > MAX_PITCHERS - 1) ||
-      (Array.isArray(saved.lapsB) && saved.lapsB.length > MAX_PITCHERS - 1) ||
+      (!Array.isArray(saved.pitcherIdsA) && Array.isArray(saved.lapsA) && saved.lapsA.length > MAX_PITCHERS - 1) ||
+      (!Array.isArray(saved.pitcherIdsB) && Array.isArray(saved.lapsB) && saved.lapsB.length > MAX_PITCHERS - 1) ||
       (Array.isArray(saved.inningsA) && saved.inningsA.length > MAX_PITCHERS) ||
       (Array.isArray(saved.inningsB) && saved.inningsB.length > MAX_PITCHERS) ||
       (Array.isArray(saved.lapsA) && saved.lapsA.length > MAX_SAVED_PITCHERS - 1) ||
@@ -155,6 +164,8 @@ function normalizeSide(side) {
   const unassignedKey = "unassigned" + side;
   const inningsKey = "innings" + side;
   const overflowKey = "overflow" + side;
+  const pitcherIdsKey = "pitcherIds" + side;
+  const pitcherNamesKey = "pitcherNames" + side;
   const sourceLaps = Array.isArray(state[lapsKey]) ? state[lapsKey] : [];
   const sourceUnassigned = Array.isArray(state[unassignedKey])
     ? state[unassignedKey]
@@ -162,11 +173,17 @@ function normalizeSide(side) {
   const sourceInnings = Array.isArray(state[inningsKey])
     ? state[inningsKey]
     : [];
-  const sourcePlayerCount = Math.max(
-    sourceLaps.length + 1,
-    sourceUnassigned.length,
-    sourceInnings.length
-  );
+  const sourceIds = Array.isArray(state[pitcherIdsKey])
+    ? state[pitcherIdsKey]
+    : [];
+  const hasPitcherIdentity = Array.isArray(state[pitcherIdsKey]);
+  const sourcePlayerCount = Math.max(1, hasPitcherIdentity
+    ? Math.max(sourceIds.length, sourceUnassigned.length, sourceInnings.length)
+    : Math.max(
+      sourceLaps.length + 1,
+      sourceUnassigned.length,
+      sourceInnings.length
+    ));
   const retainedStart = Math.max(0, sourcePlayerCount - MAX_SAVED_PITCHERS);
   const playerCount = Math.min(sourcePlayerCount, MAX_SAVED_PITCHERS);
   let rawLaps = sourceLaps.slice(
@@ -181,6 +198,17 @@ function normalizeSide(side) {
     retainedStart,
     Math.min(sourcePlayerCount, sourceInnings.length)
   );
+  const rawPitcherIds = sourceIds.slice(
+    retainedStart,
+    Math.min(sourcePlayerCount, sourceIds.length)
+  );
+  const sourceNames = Array.isArray(state[pitcherNamesKey])
+    ? state[pitcherNamesKey]
+    : [];
+  const rawPitcherNames = sourceNames.slice(
+    retainedStart,
+    Math.min(sourcePlayerCount, sourceNames.length)
+  );
   const overflowCount = Math.max(0, playerCount - MAX_PITCHERS);
   const discardedCount = Math.max(0, sourcePlayerCount - playerCount);
   const previousOverflow = state[overflowKey] && typeof state[overflowKey] === "object"
@@ -193,7 +221,9 @@ function normalizeSide(side) {
       discarded: discardedCount,
       laps: rawLaps.slice(0, overflowCount),
       unassigned: rawUnassigned.slice(0, overflowCount),
-      innings: rawInnings.slice(0, overflowCount)
+      innings: rawInnings.slice(0, overflowCount),
+      pitcherIds: rawPitcherIds.slice(0, overflowCount),
+      pitcherNames: rawPitcherNames.slice(0, overflowCount)
     };
     rawLaps = rawLaps.slice(overflowCount, playerCount - 1);
     rawUnassigned = rawUnassigned.slice(overflowCount, playerCount);
@@ -232,7 +262,13 @@ function normalizeSide(side) {
         : 0) + discardedOverflow,
       laps: previousLaps.slice(previousStart),
       unassigned: previousUnassigned.slice(previousStart),
-      innings: previousInnings.slice(previousStart)
+      innings: previousInnings.slice(previousStart),
+      pitcherIds: Array.isArray(previousOverflow.pitcherIds)
+        ? previousOverflow.pitcherIds.slice(previousStart)
+        : [],
+      pitcherNames: Array.isArray(previousOverflow.pitcherNames)
+        ? previousOverflow.pitcherNames.slice(previousStart)
+        : []
     };
 
     if (discardedOverflow > 0) {
@@ -274,8 +310,15 @@ function normalizeSide(side) {
   // 旧形式では laps を残しつつ、未設定分とイニング配列の合計を正として同期する。
   state[unassignedKey] = unassigned;
   state[inningsKey] = innings;
+  state[pitcherIdsKey] = rawPitcherIds.slice(
+    overflowCount,
+    overflowCount + Math.min(playerCount, MAX_PITCHERS)
+  );
+  state[pitcherNamesKey] = rawPitcherNames.slice(
+    overflowCount,
+    overflowCount + Math.min(playerCount, MAX_PITCHERS)
+  );
   state[lapsKey] = innings
-    .slice(0, -1)
     .map((counts, index) =>
       unassigned[index] + counts.reduce((total, count) => total + count, 0)
     );
@@ -285,6 +328,141 @@ function normalizeSide(side) {
 
 normalizeSide("A");
 normalizeSide("B");
+
+function normalizePitcherId(value) {
+  if (typeof value !== "string") {
+    return "";
+  }
+
+  return value.trim().slice(0, 64);
+}
+
+function resolvePitcherReference(value, ids) {
+  const text = normalizePitcherId(value);
+
+  if (text && ids.includes(text)) {
+    return text;
+  }
+
+  const index = toNumber(value);
+  return Number.isSafeInteger(index) && index >= 0 && index < ids.length
+    ? ids[index]
+    : "";
+}
+
+function normalizePitcherName(value) {
+  if (typeof value !== "string") {
+    return "";
+  }
+
+  return value.trim().slice(0, 24);
+}
+
+/*
+  投手記録の配列順は固有投手番号、pitcherOrder は登板順として保持する。
+  表示番号と交代順を同じ配列で扱わないことが再登板合算の前提になる。
+*/
+function normalizePitcherIdentity(side) {
+  const idsKey = "pitcherIds" + side;
+  const orderKey = "pitcherOrder" + side;
+  const currentKey = "currentPitcher" + side;
+  const innings = Array.isArray(state["innings" + side])
+    ? state["innings" + side]
+    : [];
+  const sourceIds = Array.isArray(state[idsKey])
+    ? state[idsKey]
+    : [];
+  const sourceOrderValues = Array.isArray(state[orderKey])
+    ? state[orderKey]
+    : [];
+  const sourceOrder = sourceOrderValues.slice(
+    Math.max(0, sourceOrderValues.length - MAX_SAVED_PITCHERS)
+  );
+  if (sourceOrderValues.length > MAX_SAVED_PITCHERS) {
+    stateNeedsMigration = true;
+  }
+  const ids = [];
+
+  for (let index = 0; index < innings.length; index += 1) {
+    let id = normalizePitcherId(sourceIds[index]);
+    if (!id || ids.includes(id)) {
+      id = `${side}-${index + 1}`;
+      let suffix = 2;
+      while (ids.includes(id)) {
+        id = `${side}-${index + 1}-${suffix}`;
+        suffix += 1;
+      }
+      stateNeedsMigration = true;
+    }
+    ids.push(id);
+  }
+
+  const order = [];
+  sourceOrder.forEach((value) => {
+    const id = resolvePitcherReference(value, ids);
+    if (id) {
+      order.push(id);
+    } else if (value !== undefined && value !== null) {
+      stateNeedsMigration = true;
+    }
+  });
+
+  ids.forEach((id) => {
+    if (!order.includes(id)) {
+      order.push(id);
+      stateNeedsMigration = true;
+    }
+  });
+
+  if (order.length === 0 && ids.length > 0) {
+    order.push(ids[ids.length - 1]);
+    stateNeedsMigration = true;
+  }
+
+  const currentId = resolvePitcherReference(state[currentKey], ids) ||
+    order[order.length - 1] ||
+    ids[ids.length - 1] ||
+    `${side}-1`;
+  if (state[currentKey] !== currentId || sourceIds.length !== ids.length) {
+    stateNeedsMigration = true;
+  }
+  if (order.length > 0 && order[order.length - 1] !== currentId) {
+    order.push(currentId);
+    stateNeedsMigration = true;
+  }
+
+  state[idsKey] = ids.length > 0 ? ids : [`${side}-1`];
+  state[orderKey] = order.length > 0 ? order : [state[idsKey][0]];
+  state[currentKey] = currentId;
+}
+
+normalizePitcherIdentity("A");
+normalizePitcherIdentity("B");
+
+["A", "B"].forEach((side) => {
+  const key = "pitcherNames" + side;
+  const names = Array.isArray(state[key]) ? state[key] : [];
+  const count = state["pitcherIds" + side].length;
+  state[key] = Array.from({ length: count }, (_, index) =>
+    normalizePitcherName(names[index])
+  );
+  if (names.length !== count || !Array.isArray(state[key])) {
+    stateNeedsMigration = true;
+  }
+});
+
+// 旧v3の末尾投手前提で計算された現在球数を、復元した現在投手へ合わせ直す。
+["A", "B"].forEach((side) => {
+  const ids = state["pitcherIds" + side];
+  const innings = state["innings" + side];
+  const unassigned = state["unassigned" + side];
+  const currentIndex = Math.max(0, ids.indexOf(state["currentPitcher" + side]));
+  state["laps" + side] = innings.map((counts, index) =>
+    normalizeCount(unassigned[index]) +
+    counts.reduce((total, count) => total + normalizeCount(count), 0)
+  );
+  state[side] = state["laps" + side][currentIndex] || 0;
+});
 
 /* ==================================================
    保存
@@ -404,6 +582,54 @@ function getInnings(side) {
     : [];
 }
 
+function getPitcherIds(side) {
+  const key = "pitcherIds" + side;
+
+  return Array.isArray(state[key])
+    ? state[key]
+    : [];
+}
+
+function getPitcherNames(side) {
+  const key = "pitcherNames" + side;
+
+  return Array.isArray(state[key])
+    ? state[key]
+    : [];
+}
+
+function getPitcherDisplayName(side, index) {
+  const name = normalizePitcherName(getPitcherNames(side)[index]);
+  return name
+    ? `（${name}）`
+    : "";
+}
+
+function getCurrentPitcherId(side) {
+  const ids = getPitcherIds(side);
+  const currentKey = "currentPitcher" + side;
+  const currentId = normalizePitcherId(state[currentKey]);
+
+  if (currentId && ids.includes(currentId)) {
+    return currentId;
+  }
+
+  const order = Array.isArray(state["pitcherOrder" + side])
+    ? state["pitcherOrder" + side]
+    : [];
+  const lastId = order.length > 0
+    ? normalizePitcherId(order[order.length - 1])
+    : "";
+  return ids.includes(lastId)
+    ? lastId
+    : ids[ids.length - 1] || "";
+}
+
+function getCurrentPitcherIndex(side) {
+  const index = getPitcherIds(side).indexOf(getCurrentPitcherId(side));
+  return index >= 0 ? index : 0;
+}
+
 function getPitcherCounts(side, index, ensureCurrent = true) {
   const innings = getInnings(side);
 
@@ -442,12 +668,11 @@ function syncSideTotals(side) {
   const innings = getInnings(side);
 
   state[lapsKey] = innings
-    .slice(0, -1)
     .map((counts, index) =>
       getPitcherUnassigned(side, index) +
       counts.reduce((total, count) => total + normalizeCount(count), 0)
     );
-  state[side] = getPitcherTotal(side, innings.length - 1);
+  state[side] = getPitcherTotal(side, getCurrentPitcherIndex(side));
 
   // 交代済み投手の配列長を laps と揃え、保存時の対応関係を固定する。
   state[unassignedKey] = innings.map((_, index) =>
@@ -459,11 +684,11 @@ function renderInningMeta(side) {
   const currentInning = getCurrentInning(side);
   const inningBadge = $("currentInning" + side);
   const meta = $("inningMeta" + side);
-  const counts = getPitcherCounts(side, getInnings(side).length - 1);
+  const counts = getPitcherCounts(side, getCurrentPitcherIndex(side));
   const current = normalizeCount(counts[currentInning - 1]);
   const unassigned = getPitcherUnassigned(
     side,
-    getInnings(side).length - 1
+    getCurrentPitcherIndex(side)
   );
 
   if (inningBadge) {
@@ -475,15 +700,6 @@ function renderInningMeta(side) {
       ? `${currentInning}回 ${current}球・未設定 ${unassigned}球`
       : `${currentInning}回 ${current}球をチップから訂正`;
   }
-}
-
-function getLaps(side) {
-  const key =
-    "laps" + side;
-
-  return Array.isArray(state[key])
-    ? state[key]
-    : [];
 }
 
 function getOverflowCounts(side) {
@@ -502,12 +718,13 @@ function getOverflowCounts(side) {
 }
 
 function renderPitcherInningChips(side, index, mount) {
-  const currentIndex = getInnings(side).length - 1;
+  const currentIndex = getCurrentPitcherIndex(side);
   const { archived, discarded } = getOverflowCounts(side);
   const pitcherNumber = index + 1 + archived + discarded;
+  const displayName = getPitcherDisplayName(side, index);
   const pitcherLabel = index === currentIndex
-    ? "現在の投手"
-    : `${pitcherNumber}人目の投手`;
+    ? `現在の投手${displayName}`
+    : `${pitcherNumber}人目の投手${displayName}`;
   const chips = document.createElement("div");
   chips.className = "inning-chip-list";
   const counts = getPitcherCounts(side, index, false);
@@ -582,9 +799,8 @@ function renderLapHistory(side) {
     return;
   }
 
-  const laps = getLaps(side);
   const innings = getInnings(side);
-  const currentIndex = innings.length - 1;
+  const currentIndex = getCurrentPitcherIndex(side);
   const visibleStart = Math.max(0, innings.length - MAX_PITCHERS);
   const { archived: archivedCount, discarded: discardedCount } =
     getOverflowCounts(side);
@@ -614,7 +830,7 @@ function renderLapHistory(side) {
     const player = document.createElement("strong");
     player.className = "lap-player";
     player.textContent =
-      `${index + 1 + archivedCount + discardedCount}人目の投手`;
+      `${index + 1 + archivedCount + discardedCount}人目の投手${getPitcherDisplayName(side, index)}`;
 
     const pitches = document.createElement("strong");
     pitches.className = "lap-count";
@@ -665,11 +881,11 @@ function renderLapHistory(side) {
     mount.appendChild(section);
   }
 
-  meta.textContent = `${laps.length + archivedCount + discardedCount + 1}人目`;
+  meta.textContent = `${currentIndex + 1 + archivedCount + discardedCount}人目`;
 }
 
 function updateCurrentPitcherHistory(side) {
-  const currentIndex = getInnings(side).length - 1;
+  const currentIndex = getCurrentPitcherIndex(side);
   const section = $("lap" + side)?.querySelector(
     `section[data-pitcher-index="${currentIndex}"]`
   );
@@ -1017,7 +1233,7 @@ document
         */
         const counts = getPitcherCounts(
           side,
-          getInnings(side).length - 1
+          getCurrentPitcherIndex(side)
         );
 
         const inning = getCurrentInning(side);
@@ -1059,7 +1275,7 @@ document
 
         const counts = getPitcherCounts(
           side,
-          getInnings(side).length - 1
+          getCurrentPitcherIndex(side)
         );
 
         if (
@@ -1089,8 +1305,8 @@ document
   });
 
 /* ==================================================
-   選手交代 / Lap
-   現在の球数を履歴へ保存し、0球から次の投手を開始。
+   選手交代 / 再登板
+   交代順と固有投手記録を分離し、新規投手または同じ側の再登板先を選ぶ。
 ================================================== */
 
 const playerChangeDialog =
@@ -1099,6 +1315,14 @@ const playerChangeTitle =
   $("playerChangeTitle");
 const playerChangePrompt =
   $("playerChangePrompt");
+const playerChangeFields =
+  $("playerChangeFields");
+const playerChangeTargetSelect =
+  $("playerChangeTarget");
+const playerChangeNameInput =
+  $("playerChangeNameInput");
+const playerChangeError =
+  $("playerChangeError");
 const playerChangeLimit =
   $("playerChangeLimit");
 const confirmPlayerChangeButton =
@@ -1106,6 +1330,119 @@ const confirmPlayerChangeButton =
 
 let playerChangeTarget =
   null;
+
+function setPlayerChangeError(message) {
+  playerChangeError.textContent = message;
+  playerChangeError.hidden = !message;
+}
+
+function getNextPitcherId(side) {
+  const ids = getPitcherIds(side);
+  let number = ids.length + 1;
+  let id = `${side}-${number}`;
+
+  while (ids.includes(id)) {
+    number += 1;
+    id = `${side}-${number}`;
+  }
+
+  return id;
+}
+
+function switchPitcher(side, selectedId = "__new__", displayName = "") {
+  if (state[side] <= 0) {
+    return { ok: false, error: "現在の投手が0球です。" };
+  }
+
+  syncSideTotals(side);
+  let nextId = selectedId;
+  const idsKey = "pitcherIds" + side;
+  const namesKey = "pitcherNames" + side;
+  const orderKey = "pitcherOrder" + side;
+
+  if (selectedId === "__new__") {
+    if (getInnings(side).length >= MAX_PITCHERS) {
+      return {
+        ok: false,
+        error: `固有投手は${MAX_PITCHERS}人までです。既存投手を選択してください。`
+      };
+    }
+
+    nextId = getNextPitcherId(side);
+    state[idsKey].push(nextId);
+    state[namesKey].push(normalizePitcherName(displayName));
+    state["unassigned" + side].push(0);
+    state["innings" + side].push(
+      new Array(getCurrentInning(side)).fill(0)
+    );
+  } else if (!getPitcherIds(side).includes(nextId)) {
+    return { ok: false, error: "選択した投手を読み込めません。" };
+  }
+
+  state[orderKey].push(nextId);
+  if (state[orderKey].length > MAX_SAVED_PITCHERS) {
+    state[orderKey].splice(
+      0,
+      state[orderKey].length - MAX_SAVED_PITCHERS
+    );
+  }
+  state["currentPitcher" + side] = nextId;
+  syncSideTotals(side);
+  return { ok: true, id: nextId, index: getCurrentPitcherIndex(side) };
+}
+
+function renderPlayerChangeOptions(side) {
+  const currentId = getCurrentPitcherId(side);
+  const ids = getPitcherIds(side);
+  const { archived, discarded } = getOverflowCounts(side);
+  playerChangeTargetSelect.replaceChildren();
+
+  const newOption = document.createElement("option");
+  newOption.value = "__new__";
+  newOption.textContent = ids.length >= MAX_PITCHERS
+    ? "新しい投手（100人上限）"
+    : "新しい投手（0球から開始）";
+  newOption.disabled = ids.length >= MAX_PITCHERS;
+  playerChangeTargetSelect.appendChild(newOption);
+
+  ids.forEach((id, index) => {
+    if (id === currentId) {
+      return;
+    }
+
+    const option = document.createElement("option");
+    option.value = id;
+    const pitcherNumber = index + 1 + archived + discarded;
+    option.textContent = `${pitcherNumber}人目の投手${getPitcherDisplayName(side, index)}（累計 ${getPitcherTotal(side, index)}球）`;
+    playerChangeTargetSelect.appendChild(option);
+  });
+
+  playerChangeTargetSelect.value = newOption.disabled
+    ? playerChangeTargetSelect.options[1]?.value || "__new__"
+    : "__new__";
+  playerChangeNameInput.value = "";
+  playerChangeNameInput.disabled = newOption.disabled || playerChangeTargetSelect.value !== "__new__";
+  setPlayerChangeError("");
+}
+
+playerChangeTargetSelect.addEventListener("change", () => {
+  const isNew = playerChangeTargetSelect.value === "__new__";
+  playerChangeNameInput.disabled = !isNew;
+  if (!isNew) {
+    playerChangeNameInput.value = "";
+  }
+  setPlayerChangeError("");
+});
+
+function resetPlayerChangeDialog() {
+  playerChangeTarget = null;
+  playerChangeTitle.textContent = "選手交代しますか？";
+  playerChangePrompt.hidden = false;
+  playerChangeFields.hidden = false;
+  playerChangeLimit.hidden = true;
+  confirmPlayerChangeButton.hidden = false;
+  setPlayerChangeError("");
+}
 
 document
   .querySelectorAll("[data-change-player]")
@@ -1116,19 +1453,6 @@ document
         const side =
           button.dataset.changePlayer;
 
-        if (getInnings(side).length >= MAX_PITCHERS) {
-          playerChangeTarget = null;
-          playerChangeTitle.textContent =
-            "選手交代できません";
-          playerChangePrompt.hidden = true;
-          playerChangeLimit.textContent =
-            `この側で保存できる投手履歴は${MAX_PITCHERS}人までです。現在の投手の内訳を訂正して記録を続けてください。`;
-          playerChangeLimit.hidden = false;
-          confirmPlayerChangeButton.hidden = true;
-          playerChangeDialog.showModal();
-          return;
-        }
-
         if (state[side] <= 0) {
           return;
         }
@@ -1136,10 +1460,19 @@ document
         playerChangeTitle.textContent =
           "選手交代しますか？";
         playerChangePrompt.hidden = false;
-        playerChangeLimit.hidden = true;
+        playerChangeFields.hidden = false;
         confirmPlayerChangeButton.hidden = false;
         playerChangeTarget =
           side;
+
+        renderPlayerChangeOptions(side);
+        if (getInnings(side).length >= MAX_PITCHERS) {
+          playerChangeLimit.textContent =
+            `固有投手は${MAX_PITCHERS}人まで保存済みです。既存投手を選ぶ再登板は続けられます。`;
+          playerChangeLimit.hidden = false;
+        } else {
+          playerChangeLimit.hidden = true;
+        }
 
         const name =
           side === "A"
@@ -1160,12 +1493,7 @@ document
 $("cancelPlayerChange").addEventListener(
   "click",
   () => {
-    playerChangeTarget = null;
-    playerChangeTitle.textContent =
-      "選手交代しますか？";
-    playerChangePrompt.hidden = false;
-    playerChangeLimit.hidden = true;
-    confirmPlayerChangeButton.hidden = false;
+    resetPlayerChangeDialog();
     playerChangeDialog.close();
   }
 );
@@ -1181,33 +1509,16 @@ $("confirmPlayerChange").addEventListener(
     const side =
       playerChangeTarget;
 
-    if (getInnings(side).length >= MAX_PITCHERS) {
-      playerChangeTarget = null;
-      playerChangeDialog.close();
+    const selectedId = playerChangeTargetSelect.value;
+    const result = switchPitcher(
+      side,
+      selectedId,
+      playerChangeNameInput.value
+    );
+    if (!result.ok) {
+      setPlayerChangeError(result.error);
       return;
     }
-
-    syncSideTotals(side);
-
-    const key =
-      "laps" + side;
-
-    if (!Array.isArray(state[key])) {
-      state[key] = [];
-    }
-
-    state[key].push(
-      state[side]
-    );
-
-    const inningsKey = "innings" + side;
-    const unassignedKey = "unassigned" + side;
-    state[unassignedKey].push(0);
-    state[inningsKey].push(
-      new Array(getCurrentInning(side)).fill(0)
-    );
-
-    state[side] = 0;
 
     updateDigits(side);
     renderInningMeta(side);
@@ -1220,6 +1531,7 @@ $("confirmPlayerChange").addEventListener(
     animateCounter(side);
 
     playerChangeTarget = null;
+    resetPlayerChangeDialog();
     playerChangeDialog.close();
   }
 );
@@ -1521,7 +1833,7 @@ function showPitcherEditError(message) {
 
 function openPitcherEdit(side, index, inningIndex, unassigned = false) {
   const innings = getInnings(side);
-  const currentIndex = innings.length - 1;
+  const currentIndex = getCurrentPitcherIndex(side);
 
   if (
     index < 0 ||
@@ -1778,12 +2090,12 @@ $("confirmReset").addEventListener(
       state[resetTarget] = 0;
       const currentCounts = getPitcherCounts(
         resetTarget,
-        getInnings(resetTarget).length - 1
+        getCurrentPitcherIndex(resetTarget)
       );
 
       currentCounts.fill(0);
       state["unassigned" + resetTarget][
-        getInnings(resetTarget).length - 1
+        getCurrentPitcherIndex(resetTarget)
       ] = 0;
       syncSideTotals(resetTarget);
 
@@ -1843,6 +2155,14 @@ $("confirmAllReset").addEventListener(
     state.unassignedB = [0];
     state.inningsA = [[0]];
     state.inningsB = [[0]];
+    state.pitcherIdsA = ["A-1"];
+    state.pitcherIdsB = ["B-1"];
+    state.pitcherOrderA = ["A-1"];
+    state.pitcherOrderB = ["B-1"];
+    state.currentPitcherA = "A-1";
+    state.currentPitcherB = "B-1";
+    state.pitcherNamesA = [""];
+    state.pitcherNamesB = [""];
 
     $("nameA").value =
       state.nameA;
