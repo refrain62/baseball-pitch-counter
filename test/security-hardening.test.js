@@ -656,7 +656,7 @@ test("service worker does not let an asset navigation replace the app shell", as
       new Map([
         ["/counter/", new Response("poison")],
         [
-          "https://example.test/counter/counter.js?v=52",
+          "https://example.test/counter/counter.js?v=53",
           new Response("poison")
         ]
       ])
@@ -772,14 +772,14 @@ test("service worker does not let an asset navigation replace the app shell", as
   cacheEntries
     .get(cacheName)
     .set(
-      "https://example.test/counter/counter.js?v=52",
+      "https://example.test/counter/counter.js?v=53",
       new Response("trusted-cache")
     );
   failFetch = true;
   let offlineAssetResponse;
   handlers.fetch({
     request: {
-      url: "https://example.test/counter/counter.js?v=52",
+      url: "https://example.test/counter/counter.js?v=53",
       method: "GET",
       mode: "same-origin"
     },

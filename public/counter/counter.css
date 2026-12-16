@@ -209,6 +209,12 @@ button{cursor:pointer}
 }
 .side-b .pitcher-status-badge,.side-b .current-pitcher-badge{border-color:rgba(255,117,139,.56);background:rgba(108,29,47,.42);color:#ffe1e5}
 .current-inning-note{margin:8px 0 -4px;color:#8daac2;text-align:center;font-size:10px;font-weight:750;line-height:1.35}
+.daily-pitch-meta{min-height:34px;margin:8px 0 2px;color:#a9c2d8;text-align:center;font-size:12px;font-weight:750;line-height:1.45}
+.daily-pitch-meta.daily-pitch-warning{color:#ffd27a}
+.daily-pitch-meta.daily-pitch-incomplete{color:#ffb3bd}
+.daily-limit-button{display:block;min-height:30px;margin:0 auto 2px;padding:4px 10px;border:1px solid rgba(132,186,225,.45);border-radius:999px;background:rgba(18,50,75,.7);color:#d8f2ff;font-size:11px;font-weight:850}
+.daily-limit-dialog>label{display:block;margin:0 0 5px;color:#dbeaf7;font-size:13px;font-weight:850}
+.daily-limit-dialog>input{width:100%;min-width:0;min-height:44px;padding:8px 10px;border:1px solid rgba(132,186,225,.5);border-radius:10px;background:#0b2036;color:#fff;font-size:15px;font-weight:750}
 
 /* odometer */
 .odometer-zone{position:relative;margin:16px 0 18px;padding:0 0 30px}
@@ -669,8 +675,7 @@ summary.pitcher-section-heading::-webkit-details-marker{display:none}
 .player-select-dialog>label,.game-info-dialog>label,.game-score-row label{display:block;margin:0 0 5px;color:#dbeaf7;font-size:13px;font-weight:850}
 .player-registry-select,.player-new-fields input,.game-info-dialog>input,.game-info-dialog textarea,.game-score-row input{width:100%;min-width:0;min-height:44px;padding:8px 10px;border:1px solid rgba(132,186,225,.5);border-radius:10px;background:#0b2036;color:#fff;font-size:15px;font-weight:750}
 .player-select-lead,.game-history-lead,.history-edit-lead{margin:0 0 14px!important;color:#b4c9dc!important;font-size:13px!important;line-height:1.5!important}
-.player-new-fields{display:grid;grid-template-columns:1fr 1fr;gap:6px 10px;margin-top:12px}
-.player-new-fields input{grid-row:2}
+.player-new-fields{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;margin-top:12px}
 .game-info-dialog>input,.game-info-dialog textarea{margin-bottom:10px}
 .game-score-row{display:grid;grid-template-columns:1fr 1fr;gap:6px 10px;margin:0 0 10px}
 .game-score-row input{grid-row:2}
