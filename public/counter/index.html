@@ -23,8 +23,8 @@
 <link rel="manifest" href="/counter/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/counter/icons/apple-touch-icon.png">
 <link rel="icon" href="/counter/icons/icon-192.png" type="image/png">
-<link rel="stylesheet" href="/counter/counter.css?v=55">
-<script src="/counter/counter.js?v=49" defer></script>
+<link rel="stylesheet" href="/counter/counter.css?v=59">
+<script src="/counter/counter.js?v=53" defer></script>
 </head>
 <body>
 <main class="app">
@@ -78,6 +78,8 @@
         <span class="count-unit">球</span>
         <p class="sr-only current-inning-note" id="inningMetaA">1回の投球数をチップから訂正できます</p>
       </div>
+      <p class="daily-pitch-meta" id="dailyPitchMetaA" aria-live="polite"></p>
+      <button class="daily-limit-button" type="button" data-daily-limit="A" aria-haspopup="dialog" aria-controls="dailyLimitDialog">日次上限を設定</button>
 
       <button class="pitch-button" type="button" data-plus="A" aria-label="1塁側を1球増やす">
         <img class="count-ball-image" src="/counter/images/baseball-count-button.png" alt="" width="210" height="75" aria-hidden="true">
@@ -91,6 +93,10 @@
       </button>
 
       <div class="side-inning-toolbar" aria-label="1塁側のイニング選択">
+        <button class="action-button select-pitcher-button" type="button" data-select-pitcher="A" aria-haspopup="dialog" aria-controls="playerSelectDialog">
+          <span aria-hidden="true">♙</span>
+          <strong>投手を選択</strong>
+        </button>
         <button class="inning-switch" type="button" data-inning-select="A" aria-haspopup="dialog" aria-controls="inningSelectDialog">
           <span class="inning-switch-icon" aria-hidden="true">↕</span>
           <span class="inning-switch-label">イニング変更</span>
@@ -133,6 +139,8 @@
         <span class="count-unit">球</span>
         <p class="sr-only current-inning-note" id="inningMetaB">1回の投球数をチップから訂正できます</p>
       </div>
+      <p class="daily-pitch-meta" id="dailyPitchMetaB" aria-live="polite"></p>
+      <button class="daily-limit-button" type="button" data-daily-limit="B" aria-haspopup="dialog" aria-controls="dailyLimitDialog">日次上限を設定</button>
 
       <button class="pitch-button" type="button" data-plus="B" aria-label="3塁側を1球増やす">
         <img class="count-ball-image" src="/counter/images/baseball-count-button.png" alt="" width="210" height="75" aria-hidden="true">
@@ -146,6 +154,10 @@
       </button>
 
       <div class="side-inning-toolbar" aria-label="3塁側のイニング選択">
+        <button class="action-button select-pitcher-button" type="button" data-select-pitcher="B" aria-haspopup="dialog" aria-controls="playerSelectDialog">
+          <span aria-hidden="true">♙</span>
+          <strong>投手を選択</strong>
+        </button>
         <button class="inning-switch" type="button" data-inning-select="B" aria-haspopup="dialog" aria-controls="inningSelectDialog">
           <span class="inning-switch-icon" aria-hidden="true">↕</span>
           <span class="inning-switch-label">イニング変更</span>
@@ -167,6 +179,26 @@
         <strong>リセット</strong>
       </button>
     </article>
+  </section>
+
+  <section class="game-tools" aria-label="試合管理">
+    <button class="tool-button" id="gameInfoButton" type="button">
+      <span class="tool-icon" aria-hidden="true">▣</span>
+      <span><strong>試合情報</strong><small id="gameInfoSummary">日付・スコア・メモ</small></span>
+    </button>
+    <button class="tool-button" id="gameHistoryButton" type="button">
+      <span class="tool-icon" aria-hidden="true">☷</span>
+      <span><strong>試合履歴</strong><small>保存済み試合を閲覧・訂正</small></span>
+    </button>
+    <button class="tool-button" id="exportBackupButton" type="button">
+      <span class="tool-icon" aria-hidden="true">⇩</span>
+      <span><strong>バックアップ書出し</strong><small>端末内データを保存</small></span>
+    </button>
+    <button class="tool-button" id="importBackupButton" type="button">
+      <span class="tool-icon" aria-hidden="true">⇧</span>
+      <span><strong>バックアップ復元</strong><small>検証後に置き換え</small></span>
+    </button>
+    <input id="backupFileInput" type="file" accept="application/json,.json" hidden>
   </section>
 
   <nav class="counter-bottom-tools" aria-label="補助機能">
@@ -198,12 +230,13 @@
       <span aria-hidden="true">↻</span>
       <span>
         <strong>すべてリセット</strong>
-        <small>球数・チーム名・交代履歴を初期化</small>
+        <small>現在試合の球数・チーム名・交代履歴を初期化</small>
       </span>
     </button>
   </section>
 
   <p class="saved"><span class="save-icon" aria-hidden="true"></span>端末内に自動保存</p>
+  <p id="gameSaveError" class="game-save-error" role="alert" hidden></p>
 </main>
 
 <dialog id="knowledgeDialog" class="dialog utility-dialog">
@@ -233,7 +266,7 @@
 
     <section>
       <strong>選手交代（Lap）</strong>
-      <p>交代すると現在の投手を履歴へ保存し、新しい投手を0球から数え始めます。現在の投手カードや「N人目の投手」カードを開くと、未設定分・イニング別の球数を確認・訂正できます。</p>
+      <p>交代先で新しい投手または同じ側の登板済み投手を選べます。再登板では以前の球数へ合算し、現在の投手カードや「N人目の投手」カードから未設定分・イニング別の球数を確認・訂正できます。</p>
     </section>
 
     <section>
@@ -248,7 +281,7 @@
 
     <section>
       <strong>すべてリセット</strong>
-      <p>最下部から、両側の球数・チーム名・投手ごとのイニング別記録・選手交代履歴をまとめて初期状態へ戻せます。</p>
+      <p>最下部から、現在試合の球数・チーム名・投手ごとのイニング別記録・選手交代履歴を初期状態へ戻せます。保存済み試合と選手登録簿は残ります。</p>
     </section>
 
     <section>
@@ -324,12 +357,61 @@
   <p id="playerChangePrompt">
     <strong id="playerChangeName"></strong> の現在の
     <strong id="playerChangeCount"></strong>球を交代履歴へ保存し、
-    新しい投手を <strong>0球</strong> から開始します。
+    選択した投手を現在投手にします。
   </p>
+  <div id="playerChangeFields" class="player-change-fields">
+    <label for="playerChangeTarget">交代先</label>
+    <select id="playerChangeTarget">
+      <option value="__new__">新しい投手（0球から開始）</option>
+    </select>
+    <label for="playerChangeNameInput">表示名・背番号（新規のみ任意）</label>
+    <input id="playerChangeNameInput" type="text" maxlength="24" autocomplete="off" placeholder="例：田中 / 10">
+    <label for="playerChangeDailyLimit">日次上限（新規のみ任意）</label>
+    <input id="playerChangeDailyLimit" type="number" min="1" max="99999" step="1" inputmode="numeric" placeholder="未設定は上限なし">
+    <p id="playerChangeError" class="player-change-error" role="alert" hidden></p>
+  </div>
   <p id="playerChangeLimit" hidden></p>
   <div class="dialog-actions">
     <button id="cancelPlayerChange" class="dialog-cancel" type="button">キャンセル</button>
     <button id="confirmPlayerChange" class="dialog-confirm player-change-confirm" type="button">選手交代する</button>
+  </div>
+</dialog>
+
+<dialog id="playerSelectDialog" class="dialog player-select-dialog">
+  <div class="dialog-heading">
+    <div><p class="dialog-eyebrow">PLAYER REGISTRY</p><h2>投手を選択</h2></div>
+    <button class="dialog-close-icon" id="closePlayerSelect" type="button" aria-label="投手選択を閉じる">×</button>
+  </div>
+  <p id="playerSelectLead" class="player-select-lead">登録済み選手を選ぶか、新しい選手を登録します。</p>
+  <label for="playerRegistrySelect">登録済み選手</label>
+  <select id="playerRegistrySelect" class="player-registry-select"></select>
+  <div class="player-new-fields">
+    <label for="playerRegistryName">新規表示名</label>
+    <input id="playerRegistryName" type="text" maxlength="24" autocomplete="off" placeholder="例：田中">
+    <label for="playerRegistryJersey">背番号（任意）</label>
+    <input id="playerRegistryJersey" type="text" maxlength="8" autocomplete="off" placeholder="例：10">
+    <label for="playerRegistryDailyLimit">日次上限（任意）</label>
+    <input id="playerRegistryDailyLimit" type="number" min="1" max="99999" step="1" inputmode="numeric" placeholder="未設定は上限なし">
+  </div>
+  <p id="playerSelectError" class="dialog-error" role="alert" hidden></p>
+  <div class="dialog-actions">
+    <button id="cancelPlayerSelect" class="dialog-cancel" type="button">キャンセル</button>
+    <button id="confirmPlayerSelect" class="dialog-confirm" type="button">この投手を選択</button>
+  </div>
+</dialog>
+
+<dialog id="dailyLimitDialog" class="dialog daily-limit-dialog">
+  <div class="dialog-heading">
+    <div><p class="dialog-eyebrow">DAILY LIMIT</p><h2>日次上限を設定</h2></div>
+    <button class="dialog-close-icon" id="closeDailyLimit" type="button" aria-label="日次上限設定を閉じる">×</button>
+  </div>
+  <p id="dailyLimitLead" class="player-select-lead"></p>
+  <label for="dailyLimitInput">上限（任意）</label>
+  <input id="dailyLimitInput" type="number" min="1" max="99999" step="1" inputmode="numeric" placeholder="未設定は上限なし">
+  <p id="dailyLimitError" class="dialog-error" role="alert" hidden></p>
+  <div class="dialog-actions">
+    <button id="cancelDailyLimit" class="dialog-cancel" type="button">キャンセル</button>
+    <button id="confirmDailyLimit" class="dialog-confirm" type="button">保存する</button>
   </div>
 </dialog>
 
@@ -412,12 +494,64 @@
   <p>
     1塁側・3塁側の<strong>球数を0</strong>にし、<br>
     チーム名も<strong>「1塁側」「3塁側」</strong>へ戻し、<br>
-    <strong>投手ごとの全回別記録と選手交代履歴もすべて削除</strong>します。<br>
+    <strong>現在試合の投手ごとの全回別記録と選手交代履歴を削除</strong>します。<br>
+    保存済み試合の履歴と選手登録簿は残ります。<br>
     この操作は元に戻せません。
   </p>
   <div class="dialog-actions">
     <button id="cancelAllReset" class="dialog-cancel" type="button">キャンセル</button>
     <button id="confirmAllReset" class="dialog-confirm all-reset-confirm" type="button">すべてリセット</button>
+  </div>
+</dialog>
+
+<dialog id="gameInfoDialog" class="dialog game-info-dialog">
+  <div class="dialog-heading">
+    <div><p class="dialog-eyebrow">GAME RESULT</p><h2>試合情報</h2></div>
+    <button class="dialog-close-icon" id="closeGameInfo" type="button" aria-label="試合情報を閉じる">×</button>
+  </div>
+  <label for="gameDateInput">試合日（不明は空欄）</label>
+  <input id="gameDateInput" type="date">
+  <label for="gameTeamAInput">1塁側チーム</label>
+  <input id="gameTeamAInput" type="text" maxlength="12">
+  <label for="gameTeamBInput">3塁側チーム</label>
+  <input id="gameTeamBInput" type="text" maxlength="12">
+  <div class="game-score-row">
+    <label for="gameScoreAInput">1塁側スコア（任意）</label>
+    <input id="gameScoreAInput" type="number" min="0" max="9999" step="1" inputmode="numeric">
+    <label for="gameScoreBInput">3塁側スコア（任意）</label>
+    <input id="gameScoreBInput" type="number" min="0" max="9999" step="1" inputmode="numeric">
+  </div>
+  <label for="gameMemoInput">メモ（任意）</label>
+  <textarea id="gameMemoInput" maxlength="500" rows="4"></textarea>
+  <p id="gameInfoError" class="dialog-error" role="alert" hidden></p>
+  <div class="dialog-actions">
+    <button id="cancelGameInfo" class="dialog-cancel" type="button">キャンセル</button>
+    <button id="saveGameInfo" class="dialog-confirm" type="button">保存する</button>
+  </div>
+  <button id="saveGameAndNext" class="dialog-secondary-action" type="button">終了保存して次の試合へ</button>
+</dialog>
+
+<dialog id="gameHistoryDialog" class="dialog game-history-dialog">
+  <div class="dialog-heading">
+    <div><p class="dialog-eyebrow">GAME HISTORY</p><h2>試合履歴</h2></div>
+    <button class="dialog-close-icon" id="closeGameHistory" type="button" aria-label="試合履歴を閉じる">×</button>
+  </div>
+  <p id="gameHistoryLead" class="game-history-lead">保存済み試合は読み取り専用です。訂正する場合は対象試合のボタンを明示的に選択してください。</p>
+  <div id="gameHistoryList" class="game-history-list"></div>
+  <div class="dialog-actions one"><button id="closeGameHistoryBottom" class="dialog-cancel" type="button">閉じる</button></div>
+</dialog>
+
+<dialog id="historyEditDialog" class="dialog history-edit-dialog">
+  <div class="dialog-heading">
+    <div><p class="dialog-eyebrow">HISTORY EDIT</p><h2 id="historyEditTitle">保存済み試合を訂正</h2></div>
+    <button class="dialog-close-icon" id="closeHistoryEdit" type="button" aria-label="履歴訂正を閉じる">×</button>
+  </div>
+  <p id="historyEditLead" class="history-edit-lead">進行中の試合には影響しません。選択した過去試合の記録だけを更新します。</p>
+  <div id="historyEditFields" class="history-edit-fields"></div>
+  <p id="historyEditError" class="dialog-error" role="alert" hidden></p>
+  <div class="dialog-actions">
+    <button id="cancelHistoryEdit" class="dialog-cancel" type="button">キャンセル</button>
+    <button id="saveHistoryEdit" class="dialog-confirm" type="button">訂正を保存</button>
   </div>
 </dialog>
 

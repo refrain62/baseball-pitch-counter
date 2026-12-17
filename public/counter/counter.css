@@ -130,6 +130,10 @@ button{cursor:pointer}
   margin:12px 0 4px;
   padding:0;
 }
+.select-pitcher-button{min-height:52px;margin:0;border:1px solid rgba(111,195,255,.45);background:rgba(12,53,81,.74);font-size:13px}
+.select-pitcher-button>span:first-child{color:#a8ddff}
+.side-b .select-pitcher-button{border-color:rgba(255,117,139,.5);background:rgba(75,23,38,.72)}
+.side-b .select-pitcher-button>span:first-child{color:#ff9bad}
 .inning-switch{
   width:100%;min-width:0;min-height:62px;padding:8px 12px;display:grid;
   grid-template-columns:24px minmax(0,1fr) 24px;
@@ -205,6 +209,12 @@ button{cursor:pointer}
 }
 .side-b .pitcher-status-badge,.side-b .current-pitcher-badge{border-color:rgba(255,117,139,.56);background:rgba(108,29,47,.42);color:#ffe1e5}
 .current-inning-note{margin:8px 0 -4px;color:#8daac2;text-align:center;font-size:10px;font-weight:750;line-height:1.35}
+.daily-pitch-meta{min-height:34px;margin:8px 0 2px;color:#a9c2d8;text-align:center;font-size:12px;font-weight:750;line-height:1.45}
+.daily-pitch-meta.daily-pitch-warning{color:#ffd27a}
+.daily-pitch-meta.daily-pitch-incomplete{color:#ffb3bd}
+.daily-limit-button{display:block;min-height:30px;margin:0 auto 2px;padding:4px 10px;border:1px solid rgba(132,186,225,.45);border-radius:999px;background:rgba(18,50,75,.7);color:#d8f2ff;font-size:11px;font-weight:850}
+.daily-limit-dialog>label{display:block;margin:0 0 5px;color:#dbeaf7;font-size:13px;font-weight:850}
+.daily-limit-dialog>input{width:100%;min-width:0;min-height:44px;padding:8px 10px;border:1px solid rgba(132,186,225,.5);border-radius:10px;background:#0b2036;color:#fff;font-size:15px;font-weight:750}
 
 /* odometer */
 .odometer-zone{position:relative;margin:16px 0 18px;padding:0 0 30px}
@@ -375,6 +385,7 @@ summary.pitcher-section-heading::-webkit-details-marker{display:none}
 
 /* footer */
 .saved{margin:18px 0 0;text-align:center;color:rgba(231,241,255,.94);font-size:14px;text-shadow:0 3px 10px rgba(0,0,0,.4)}
+.game-save-error{width:min(100%,680px);margin:8px auto 0!important;color:#ff9aaa!important;text-align:center;font-size:12px!important;font-weight:800;line-height:1.4!important}
 .save-icon{display:inline-block;width:20px;height:24px;margin-right:10px;vertical-align:-6px;border:2px solid #c8e7ff;border-radius:50%/18%;position:relative}
 .save-icon::before,.save-icon::after{content:"";position:absolute;left:-2px;right:-2px;height:7px;border:2px solid #c8e7ff;border-top:0;border-radius:0 0 50% 50%}
 .save-icon::before{top:6px}.save-icon::after{top:13px}
@@ -650,6 +661,33 @@ summary.pitcher-section-heading::-webkit-details-marker{display:none}
 .dialog h2{margin:0 0 10px;font-size:22px}.dialog p{margin:0 0 22px;color:#c6d4e4;line-height:1.7}
 .dialog-actions{display:grid;grid-template-columns:1fr 1fr;gap:10px}.dialog-actions.one{grid-template-columns:1fr}.dialog-actions button{min-height:58px;border-radius:14px;font-size:16px;font-weight:900}
 .dialog-cancel{border:1px solid #5c718b;background:#223148;color:#fff}.dialog-confirm{border:0;background:#b82e43;color:#fff}
+.player-change-fields{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;margin:0 0 18px}
+.player-change-fields label{color:#dbeaf7;font-size:13px;font-weight:850}
+.player-change-fields select,.player-change-fields input{width:100%;min-width:0;min-height:44px;padding:8px 10px;border:1px solid rgba(132,186,225,.5);border-radius:10px;background:#0b2036;color:#fff;font-size:15px;font-weight:750}
+.player-change-fields select:focus,.player-change-fields input:focus{outline:2px solid #54c8ff;outline-offset:1px}
+.player-change-fields input:disabled{opacity:.58}
+.player-change-error{margin:2px 0 0!important;color:#ff9aaa!important;font-size:12px!important;font-weight:800;line-height:1.4!important}
+.player-change-dialog #playerChangeLimit{margin-bottom:22px}
+.game-tools{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;width:min(100%,760px);margin:0 auto 14px}
+.game-tools .tool-button{min-width:0}
+.game-tools .tool-button strong,.game-tools .tool-button small{overflow-wrap:anywhere}
+.player-select-dialog,.game-info-dialog,.game-history-dialog,.history-edit-dialog{width:min(94vw,560px);max-height:min(90dvh,760px);overflow:auto}
+.player-select-dialog>label,.game-info-dialog>label,.game-score-row label{display:block;margin:0 0 5px;color:#dbeaf7;font-size:13px;font-weight:850}
+.player-registry-select,.player-new-fields input,.game-info-dialog>input,.game-info-dialog textarea,.game-score-row input{width:100%;min-width:0;min-height:44px;padding:8px 10px;border:1px solid rgba(132,186,225,.5);border-radius:10px;background:#0b2036;color:#fff;font-size:15px;font-weight:750}
+.player-select-lead,.game-history-lead,.history-edit-lead{margin:0 0 14px!important;color:#b4c9dc!important;font-size:13px!important;line-height:1.5!important}
+.player-new-fields{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;margin-top:12px}
+.game-info-dialog>input,.game-info-dialog textarea{margin-bottom:10px}
+.game-score-row{display:grid;grid-template-columns:1fr 1fr;gap:6px 10px;margin:0 0 10px}
+.game-score-row input{grid-row:2}
+.dialog-error{margin:10px 0 0!important;color:#ff9aaa!important;font-size:12px!important;font-weight:800;line-height:1.4!important}
+.dialog-secondary-action{width:100%;min-height:48px;margin-top:10px;border:1px solid rgba(111,195,255,.5);border-radius:12px;background:rgba(18,68,99,.76);color:#e8f7ff;font-weight:850}
+.game-history-list{display:grid;gap:8px;max-height:55vh;overflow:auto}
+.game-history-item{display:grid;gap:5px;padding:10px;border:1px solid rgba(124,164,199,.3);border-radius:12px;background:rgba(5,19,35,.72)}
+.game-history-item strong{color:#fff;font-size:14px}.game-history-item small{color:#b4c9dc;font-size:11px;line-height:1.45}
+.game-history-actions{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-top:4px}.game-history-actions button{min-height:40px;border:1px solid rgba(132,186,225,.5);border-radius:9px;background:#18324b;color:#fff;font-weight:800}.game-history-actions button:last-child{background:#7f2537}
+.history-edit-fields{display:grid;gap:8px;max-height:58vh;overflow:auto}
+.history-edit-group{display:grid;gap:5px;padding:8px;border:1px solid rgba(124,164,199,.25);border-radius:10px}
+.history-edit-group strong{color:#fff;font-size:13px}.history-edit-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(100px,140px);align-items:center;gap:8px}.history-edit-row label{color:#dbeaf7;font-size:12px}.history-edit-row input{width:100%;min-height:38px;padding:5px 7px;border:1px solid rgba(132,186,225,.45);border-radius:8px;background:#0b2036;color:#fff;text-align:right}
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 
 @keyframes counterPulse{50%{transform:scale(1.022);filter:brightness(1.16)}}
@@ -773,6 +811,9 @@ summary.pitcher-section-heading::-webkit-details-marker{display:none}
 
 /* mobile keeps the two-panel physical-counter layout */
 @media(max-width:760px){
+  .game-tools{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.game-tools .tool-button{padding:8px 7px;min-height:54px;font-size:11px}.game-tools .tool-icon{font-size:20px}
+  .player-new-fields,.game-score-row{grid-template-columns:1fr}.player-new-fields input,.game-score-row input{grid-row:auto}
+  .history-edit-row{grid-template-columns:minmax(0,1fr) 100px}
 
   .counter-tools{gap:6px;margin-bottom:10px}
   .inning-step{min-height:44px;border-radius:10px;font-size:24px}

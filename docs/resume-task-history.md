@@ -51,6 +51,13 @@
 - 本番デプロイ済み（Worker version `39b7d047-31c2-43fa-9b4a-07bb752d5f9c`）。
 - 作業記録PR: [#14](https://github.com/refrain62/baseball-pitch-counter/pull/14)（`develop` へ統合、マージコミット `cf5a5d589f9f`）。
 
+### 操作ボタンの配色統一と回別履歴の縦表示
+
+- 1塁側は青、3塁側は赤で「1球戻す」と「選手交代」の配色を統一し、回別投球チップは横スクロールせず1行ずつ縦に表示する。
+- CSS参照をv55、Service Workerキャッシュをv61へ更新した。
+- 実装PR [#29](https://github.com/refrain62/baseball-pitch-counter/pull/29) を `develop` へ統合し、リリースPR [#31](https://github.com/refrain62/baseball-pitch-counter/pull/31) で `main` へ反映済み。
+- 主作業ツリーに残る同内容のCSS／HTML差分は#29と一致するため再実装しない。Service Worker差分はキャッシュ参照範囲修正前の内容を含むため移植しない。
+
 ## SEC-001 依存関係とブラウザ保存境界の強化
 
 - 状態: 完了。実装PR #17とリリースPR #20は統合済みで、本番反映を確認。
@@ -79,6 +86,15 @@
 - 制約: 利用可能なブラウザがなかったため、今回のブラウザE2Eは未実施。既存の自動回帰テストとHTTP確認を実施し、ブラウザE2Eとは区別して記録した。
 - 本番反映: リリースPR [#28](https://github.com/refrain62/baseball-pitch-counter/pull/28) を `main` へ統合（マージコミット `30296692cea08ee367629e28d56492004469c022`）。Workers Builds成功後、本番URLが200を返し、主要セキュリティヘッダーと名前付きキャッシュだけを参照する更新済みService Workerの配信を確認した。
 
+## 2026-12-12 週次セキュリティ点検
+
+- 対象: `origin/develop`（`f64ea9f`）。未マージはService Workerキャッシュ戦略のテスト修正Draft PR #32のみで、既存UI変更との重複実装は行っていない。
+- 依存監査: `pnpm audit --audit-level high` は既知脆弱性なし。`pnpm build` と主要HTTPセキュリティヘッダーの確認は成功した。
+- 発見事項: PR #29でService Workerの `CACHE_NAME` をv61へ更新した一方、回帰テストがv59を固定参照していたため、`pnpm test` が6/7件成功・1件失敗となった。テストがService Workerソースの現行キャッシュ名を参照する最小修正をDraft PR [#32](https://github.com/refrain62/baseball-pitch-counter/pull/32) として分離し、修正後は7/7件、`pnpm build`、`git diff --check`、Workers Buildsが成功した。
+- 敵対的レビュー: PR #32はテスト1ファイルだけの変更で、本体動作を変更せず将来のキャッシュversion更新にも追随することを確認。Critical / High / Medium / Lowの未解消指摘なし。
+- ブラウザ確認: onlineで左右の増減、5回への変更、球数訂正、投手交代・履歴、チーム名と再読込復元、共有QR、インストール導線を確認。サーバー停止後も画面表示、左右加算、再読込後の保持に成功し、consoleのerror / warnなし。
+- HTTP確認: ローカル配信が200を返し、CSP、HSTS、nosniff、X-Frame-Options、Referrer-Policy、COOP、CORP、Permissions-Policyを配信することを確認した。
+
 ## 2026-10-26 週次セキュリティ点検
 
 - 結果: Critical / High / Mediumの指摘なし。依存関係、入力、DOM、保存データ、Service Worker、キャッシュ、HTTPヘッダー、外部通信を確認。
@@ -98,3 +114,54 @@
 - PR状態: Draft PR [#22](https://github.com/refrain62/baseball-pitch-counter/pull/22) はCLEAN / MERGEABLE、Workers Builds成功。週次点検ではマージ・本番反映しない。
 - HTTP確認: Wranglerローカル配信の `/counter/` が200を返し、HSTS、CSP、COOP、CORP、Permissions-Policy、nosniff、X-Frame-Options、Referrer-Policyを確認。
 - 未実施理由: 実装・テスト担当に指定された `gpt-5.6-luna` が利用可能モデル一覧になく、代替モデルを選択しなかった。IABブラウザも利用できなかった。
+
+## PC-002 投手再登板
+
+- 状態: 実装・独立敵対的レビュー・ローカル検証・CI完了。2026-12-17（日本時間）にdevelopへ統合済み。
+- 仕様: [投手再登板](./specs/pitcher-reentry.md)。
+- 実装PR: [#34](https://github.com/refrain62/baseball-pitch-counter/pull/34)。実装コミットf461117、マージa53edf67121a42ce4568a68ca1a08fcbb7d2faba。
+- 実施内容: 内部IDと現在投手参照、登板順履歴を分離。同回・別回の再登板を同じ投手へ合算し、旧v3の球数・未設定分・overflowを保持。任意表示名/背番号、999球上限、100人上限時の既存投手選択に対応。
+- 敵対的レビュー: 破損した空ID配列による初期化失敗を先行修正。overflow時の交代先番号ずれ、表示名とIDの切出し範囲ずれを修正。最終独立レビューでCritical / Highなし。
+- 自動検証: pnpm test 13件成功、pnpm build dry-run成功、git diff --check成功。管理担当も再実行して成功。
+- 画面検証: 1人目→新規投手→1人目へ戻って同回加算、再読込後の現在投手/累計維持、360px幅の交代ダイアログを確認。
+
+## PC-003 試合結果保存・履歴訂正・共通選手登録
+
+- 状態: 実装・独立敵対的レビュー・ローカル検証・CI完了。2026-12-17（日本時間）にdevelopへ統合済み。
+- 仕様: [試合保存](./specs/game-results.md)。
+- 実装PR: [#36](https://github.com/refrain62/baseball-pitch-counter/pull/36)。独自コミット9128d15（実装）・e7b0910（テスト）、マージbe80e990210f975f204f22d2330f347106840962。
+- 実施内容: 試合日/チーム/任意スコア/メモと投手別回別記録を終了保存して次試合へ移行。進行自動保存、共通選手IDによる先発/救援の試合間再利用・左右入替、履歴の閲覧/明示訂正、JSONバックアップ書出し/復元に対応。
+- 記録保護: 日付不明旧データはnull保持。容量不足・検証エラーでは既存データを維持。全リセットは現在試合だけを初期化し、履歴と登録簿を保持。試合100件・登録選手1000件・入力JSON2MBの上限で新規保存/登録を拒否し、古い記録は自動で捨てない。
+- 敵対的レビュー: 不完全backupの保存破損、巨大イニング値の配列拡張、球数/ID/配列長不整合、救援投手の再利用不可、左右入替の衝突、上限超過、リセット時の登録候補増殖を修正。最終Critical / Highなし。Lowの文字数/ID trim検証も解消。
+- 自動検証: pnpm test 28件成功（既存13＋新規15）、pnpm build dry-run・git diff --check成功。管理担当も最終再実行して成功。
+- 画面検証: 投手名/背番号登録→試合保存→次試合→反対側で再利用→再読込、履歴の球数1→2の明示訂正、閲覧/訂正見出しと入力ラベルを確認。360px指定時document幅345/scroll幅345/dialog幅307、console errorなし。
+
+## PC-004 同日投球数合算・日次上限
+
+- 状態: 実装・独立敵対的レビュー・ローカル検証・CI完了。2026-12-17（日本時間）にdevelopへ統合済み。
+- 仕様: [同日合算・日次上限](./specs/daily-pitch-limits.md)。
+- 実装PR: [#37](https://github.com/refrain62/baseball-pitch-counter/pull/37)。独自コミット0f4ccac（実装）・ee9083c（テスト）、マージad924749ff88b4e52b38114a442c0e7b706522e9。
+- 実施内容: 現在試合の日付と一致する全保存試合＋進行中を共通選手IDで合算。固有投手記録だけを走査し、再登板・保存/次試合・左右入替で二重計上しない。当日合計は999球に丸めず、日付不明/識別不能な記録は除外を注記し不完全集計では残り不明と表示。
+- 上限設定: 選手ごとに任意の日次上限（1〜99999球、未設定は上限なし）。到達と超過を区別し、超過後も実投球を記録。投球開始後も設定・変更・解除可能。旧PC-003バックアップは上限なしとして復元でき、新設定も書出し/再読込/復元で保持。
+- 敵対的レビュー: 日付null/overflow欠損の無注記除外、破損した個別球数、初期選択/新規登録/投手交代での上限保存失敗時の状態変更を修正。全UI経路で候補データを保存してから反映し、最終Critical / Highなし。初回修復警告、単位位置、超過時残り表現も調整。
+- 自動検証: pnpm test全41件成功（PC-004新規13件）、pnpm build dry-run・git diff --check成功。独立レビュアーもPC-004テスト13件成功を確認。依存未導入によるbuild失敗はpnpm install --frozen-lockfile後に解消し、Wrangler4.171.0で成功。
+- 画面検証: 第1試合45球保存→同日第2試合20球で当日65/上限70/残り5、25球への訂正で70到達、追加1球で71超過後も記録継続。投球後に上限80へ変更し再読込で71/残り9維持。360px指定時document/scroll幅345、console errorなし。
+- アセット: JS53・CSS59・Service Worker cache65で同期。
+
+## PC-002〜PC-004 共通運用記録
+
+- 記録PR: [#35](https://github.com/refrain62/baseball-pitch-counter/pull/35)。仕様・台帳・アーキテクチャ・検証/レビュー記録のみを含み、実装コードは含めない。
+- ブランチ運用: 元ワークツリーの未コミット変更を保持し、develop起点の専用worktreeを機能ごとに作成。マージ承認待ちの間は検証済み前提コミットを取り込み、後続の独自コミットとレビューを分離。ユーザーの順次マージ承認後、レビュー/CI成功を確認して#34→#36→#37の順で統合した。mainへの変更や手動の本番デプロイは行っていない。
+- 環境: Wrangler devがspawn UNKNOWNで起動不可だったため、画面検証は専用ポートのローカル静的Nodeサーバーで実施。buildのWranglerログ出力先は作業領域内へ指定。依存導入ではネットワーク制限を除いて固定ロックファイルで導入した。
+
+## LP-001 LPの機能説明更新
+
+- 状態: 実装・検証・独立敵対的レビュー・CI完了。2026-12-17（日本時間）に実装PR #38をdevelopへ統合済み。
+- 仕様: [LP機能説明の更新](./specs/lp-game-features.md)。
+- 実装PR: [#38](https://github.com/refrain62/baseball-pitch-counter/pull/38)。実装コミット0bf06ea、マージ5b1f224180ce0ea777d8f5a0186212dc659057c5。
+- 監査結果: PC-002〜PC-004の実装後もLPは交代時に次投手を0球から開始する旧説明が残り、再登板・試合保存・同日合算の案内が不足していた。
+- 実施内容: public/index.htmlの導入文、ナレッジ、利用例、FAQ、meta description/OG/Twitter、WebSite/WebApplication/FAQPageの構造化データを同期。保存済み試合と進行中の同日合算、同じ登録選手を選ぶ条件、任意上限と超過後も記録可能、日付不明除外、現在試合だけのリセット、端末内保存、JSON復元先置換とURL共有/自動同期なしを説明した。
+- 敵対的レビュー: 上限を無制限整数に読める表現を修正し、進行中球数も含むことを明記。FAQ再生成時の既存WebSite/WebApplication欠落を修正。最終独立レビューでCritical / Highなし。
+- 検証: pnpm test 41件、pnpm build dry-run、git diff --check成功。JSON-LD2ブロックでWebSite/WebApplication/FAQPageの全3種を保持し、可視FAQ13件と質問/回答が完全一致。新機能featureListも管理担当・独立レビュアーが確認。
+- 変更範囲: 実装PRはpublic/index.htmlだけ。CSS/JS/画像/カウンター動作/パッケージは変更していない。元ワークツリーの未コミット変更も保持。
+- 運用: 機能完了時のLP本文・FAQ・meta/OG/Twitter/JSON-LD照合をdocs/SEO.mdに追加。仕様・台帳・レビュー記録は実装と別の記録PRへ分離する。
