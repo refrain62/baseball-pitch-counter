@@ -23,4 +23,6 @@ pnpm run dev
 
 ## 更新
 
-静的ファイルを編集して `main` にpushする。アプリ自体のビルド工程はない。
+変更は `develop` 起点の専用ブランチで実装・検証し、PR経由で `develop` へ統合する。本番反映は `main` 宛てのリリースPRを作成し、独立レビュー・`pnpm test`・`pnpm build`・必要なCIの成功を確認してからマージする。`main` へ直接コミット・pushしない。
+
+`main` のマージ後はCloudflare Workers Buildsの成功に加え、公開LP・カウンターとJS/CSS/Service Workerの内容をリリース候補と照合して反映を確認する。アプリ自体のビルド工程はない。

@@ -165,3 +165,16 @@
 - 検証: pnpm test 41件、pnpm build dry-run、git diff --check成功。JSON-LD2ブロックでWebSite/WebApplication/FAQPageの全3種を保持し、可視FAQ13件と質問/回答が完全一致。新機能featureListも管理担当・独立レビュアーが確認。
 - 変更範囲: 実装PRはpublic/index.htmlだけ。CSS/JS/画像/カウンター動作/パッケージは変更していない。元ワークツリーの未コミット変更も保持。
 - 運用: 機能完了時のLP本文・FAQ・meta/OG/Twitter/JSON-LD照合をdocs/SEO.mdに追加。仕様・台帳・レビュー記録は実装と別の記録PRへ分離する。
+
+## REL-001 再登板・試合保存・同日合算・LP更新の本番反映
+
+- 状態: 2026-12-17にmain統合・Cloudflare Workers本番デプロイ・公開内容照合まで完了。
+- ユーザー指示: mainへマージしてデプロイする明示承認に基づくリリース。
+- リリースPR: [#40](https://github.com/refrain62/baseball-pitch-counter/pull/40)。release/pitcher-games候補c1ab0b1a173eca995d0a57183ef6c447af1cb1f6、mainマージ32325b9e98413d4240757e1177b8fdad6cfa06f8（2026-12-17 13:15:16 UTC）。
+- 内容: PC-002再登板、PC-003試合保存/履歴訂正/共通選手/バックアップ、PC-004同日合算/任意日次上限、LP-001機能説明更新と関連仕様/テスト/記録。候補ツリーは検証済みdevelop 2ce9492と完全一致。mainの既存リリース履歴を候補へ統合して競合なしを確認。
+- 独立レビュー: mainとの差分19ファイルは対象機能・LP・テスト・文書だけ。依存/lock/Wrangler設定変更なし。Worker名・配信先・旧v3保存キー/バックアップ形式維持・JS53/CSS59/SW cache65同期を確認し、Critical / High・リリース阻害事項なし。
+- ローカル検証: 固定ロックファイルで依存を導入し、リリース候補でpnpm test全41件、pnpm build（Wrangler4.171.0 dry-run）、git diff --check成功。
+- CI/デプロイ: リリース候補のWorkers Builds成功後mainへマージ。mainコミットの[本番Workers Builds](https://dash.cloudflare.com/0ce8bfca3ab57458c19293f4dcb52e76/workers/services/view/baseball-pitch-counter/production/builds/983fd523-90bc-48a7-99c7-1739bfdb2b8c)成功を確認。設定済みの自動デプロイを利用し、重複する手動deployは行っていない。
+- 公開照合: [LP](https://baseball-pitch-counter.refrain62.workers.dev/)・[カウンター](https://baseball-pitch-counter.refrain62.workers.dev/counter/)・JS53・CSS59・SW65がすべてHTTP 200。改行コードをLFへ正規化したSHA-256でリリース候補との完全一致を確認。反映前はJS49・新LP機能説明/日次上限UIなし、反映後は新内容へ切り替わった。
+- 公開ファイルSHA-256: LP 725dbae29ad98612a638ee062dd2b53957acfda3ca79bbc6c6885828048c20aa、counter ad14faa981584cede2d5975fa6c0a039b7a4f0bf58b287ab321d19d0c7ce405d、JS53 249b47f705ee1fadbf2a90684da2c094c09cf1c8566da0ece09c389261ce1ce1、CSS59 2fb1db4e47539bf33fa34e3abb52d5699f5a15dbe893f8db129ef65d6151f696、SW65 2c03de12dd9fa9ac194dfea15ffe43f833350fd3b178189453f77d833081815e。
+- 運用: 元ワークツリーの未コミット変更は保持し、mainへの直接コミット/pushや強制pushは未実施。本記録は文書だけの別PRでdevelopへ統合する。DEPLOY.mdの旧main直接push手順をPR経由のリリース手順へ更新。
