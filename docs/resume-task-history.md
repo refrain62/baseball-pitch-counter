@@ -95,6 +95,15 @@
 - ブラウザ確認: onlineで左右の増減、5回への変更、球数訂正、投手交代・履歴、チーム名と再読込復元、共有QR、インストール導線を確認。サーバー停止後も画面表示、左右加算、再読込後の保持に成功し、consoleのerror / warnなし。
 - HTTP確認: ローカル配信が200を返し、CSP、HSTS、nosniff、X-Frame-Options、Referrer-Policy、COOP、CORP、Permissions-Policyを配信することを確認した。
 
+## 2026-12-21 週次セキュリティ点検
+
+- 対象: `origin/develop`（`508cb93`）。点検開始時に未マージPRはなく、前回のテスト修正PR #32はdevelopへ統合済み。既存の未コミット変更を保持し、機能別の専用worktreeで対策を分離した。
+- 依存監査: `pnpm audit` でModerate脆弱性 `GHSA-rfgr-cjwv-66j6` を1件確認。経路はWrangler→Miniflare→Sharp→semver `7.8.5`。Sharpの既存許容範囲内でsemverを修正版`7.8.6`へ再解決し、lockfileだけを変更するDraft PR [#42](https://github.com/refrain62/baseball-pitch-counter/pull/42) を作成した。修正後の監査は0件、テスト41件・ビルド・差分検査・CIは成功。
+- 保存データ境界: 起動時の`savedGames`が件数上限と各snapshot構造を検証せず、破損履歴の閲覧例外や過大処理につながるLowを独立レビューで確認。`MAX_SAVED_GAMES`上限、既存バックアップ検証の適用、不正履歴の安全な除外、正常履歴維持の回帰テストをDraft PR [#43](https://github.com/refrain62/baseball-pitch-counter/pull/43) として分離した。初回実装の既存8件回帰を検出して修正し、最終テスト43件・ビルド・差分検査・CIは成功。
+- 敵対的レビュー: Critical / High / Mediumなし。上記の新規Low 1件を#43で対策。LPのinline JSON-LDと厳格CSPの不整合は2026-10-26からの既知Lowであり、今回の新規対策には含めない。
+- HTTP確認: ローカル配信が200を返し、CSP、HSTS、nosniff、X-Frame-Options、Referrer-Policy、COOP、CORP、Permissions-Policyを配信することを確認した。
+- 制約: 利用可能なブラウザがなく、今回のブラウザE2Eは未実施。実装PR #42 / #43はDraftのまま、週次点検ではマージ・本番反映していない。
+
 ## 2026-10-26 週次セキュリティ点検
 
 - 結果: Critical / High / Mediumの指摘なし。依存関係、入力、DOM、保存データ、Service Worker、キャッシュ、HTTPヘッダー、外部通信を確認。
