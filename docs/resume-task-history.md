@@ -104,6 +104,14 @@
 - HTTP確認: ローカル配信が200を返し、CSP、HSTS、nosniff、X-Frame-Options、Referrer-Policy、COOP、CORP、Permissions-Policyを配信することを確認した。
 - 制約: 利用可能なブラウザがなく、今回のブラウザE2Eは未実施。実装PR #42 / #43はDraftのまま、週次点検ではマージ・本番反映していない。
 
+## 2026-12-28 週次セキュリティ点検
+
+- 対象: `origin/develop`（`523eec2`）。前回点検対象からの差分は週次点検記録のみで、実装コードに変更はない。未マージのDraft PR #42 / #43と重複する対策は行っていない。
+- 依存監査: `pnpm audit` はModerate 1件（`semver 7.8.5`、`GHSA-rfgr-cjwv-66j6`）を検出した。修正版`7.8.6`への更新は既存Draft PR #42の対象であり、新規PRは作成していない。
+- 自動検証: `pnpm test` は41件成功、`pnpm build` とHTTP 200の確認は成功した。CSP、HSTS、nosniff、X-Frame-Options、Referrer-Policy、COOP、CORP、Permissions-Policyの配信を確認した。
+- 敵対的レビュー: Critical / High / 新規Mediumなし。起動時の保存履歴検証不足は既存Draft PR #43と重複し、LPのinline JSON-LDと厳格CSPの不整合は既知Lowのため、新規対策PRは不要と判断した。
+- 制約: ブラウザ接続を利用できず、今回のブラウザE2Eは未実施。実装PR #42 / #43はDraftのまま、週次点検ではマージ・本番反映していない。
+
 ## 2026-10-26 週次セキュリティ点検
 
 - 結果: Critical / High / Mediumの指摘なし。依存関係、入力、DOM、保存データ、Service Worker、キャッシュ、HTTPヘッダー、外部通信を確認。
