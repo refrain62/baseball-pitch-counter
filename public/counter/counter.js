@@ -9,6 +9,13 @@ const MAX_SAVED_PITCHERS = 1000;
 const MAX_ARCHIVED_PITCHERS = MAX_SAVED_PITCHERS - MAX_PITCHERS;
 const MAX_PLAYER_REGISTRY = 1000;
 const MAX_SAVED_GAMES = 100;
+const GAME_COUNTER_KEYS = [
+  "A", "B", "nameA", "nameB", "lapsA", "lapsB", "inning", "inningA", "inningB",
+  "unassignedA", "unassignedB", "inningsA", "inningsB", "overflowA", "overflowB",
+  "pitcherIdsA", "pitcherIdsB", "pitcherNamesA", "pitcherNamesB", "pitcherOrderA",
+  "pitcherOrderB", "currentPitcherA", "currentPitcherB", "pitcherPlayerIdsA",
+  "pitcherPlayerIdsB"
+];
 const MAX_NAME_LENGTH = 12;
 const MAX_GAME_MEMO_LENGTH = 500;
 const MAX_SCORE = 9999;
@@ -684,34 +691,6 @@ function normalizePlayerRegistry() {
 }
 
 normalizePlayerRegistry();
-
-const initialGameDate = stateLoadedFromStorage ? null : getLocalDateString();
-state.gameMeta = normalizeGameMeta(state.gameMeta, initialGameDate);
-state.activeGameId = state.gameMeta.id;
-const rawSavedGames = Array.isArray(state.savedGames) ? state.savedGames : [];
-state.savedGames = rawSavedGames
-  .map((game) => ({
-    id: game && typeof game.id === "string" ? game.id.slice(0, 64) : "",
-    meta: normalizeGameMeta(game?.meta, null),
-    snapshot: game?.snapshot && typeof game.snapshot === "object"
-      ? game.snapshot
-      : null
-  }))
-  .filter((game) => game.id && game.snapshot);
-if (state.savedGames.length !== rawSavedGames.length) {
-  stateNeedsMigration = true;
-  stateDataWarning = "一部の試合履歴を読み込めませんでした。バックアップを確認してください。";
-}
-const loadedGameIds = new Set();
-if (state.savedGames.some((game) => {
-  if (loadedGameIds.has(game.id)) {
-    return true;
-  }
-  loadedGameIds.add(game.id);
-  return false;
-})) {
-  stateDataWarning = "試合履歴に重複IDがあります。バックアップを確認してください。";
-}
 
 function getRegistryPlayer(playerId) {
   const id = normalizePlayerRegistryId(playerId);
@@ -2606,13 +2585,6 @@ $("confirmAllReset").addEventListener(
    試合保存・履歴・バックアップ
 ================================================== */
 
-const GAME_COUNTER_KEYS = [
-  "A", "B", "nameA", "nameB", "lapsA", "lapsB", "inning", "inningA", "inningB",
-  "unassignedA", "unassignedB", "inningsA", "inningsB", "overflowA", "overflowB",
-  "pitcherIdsA", "pitcherIdsB", "pitcherNamesA", "pitcherNamesB", "pitcherOrderA",
-  "pitcherOrderB", "currentPitcherA", "currentPitcherB", "pitcherPlayerIdsA",
-  "pitcherPlayerIdsB"
-];
 const BACKUP_FORMAT = "pitch-counter-backup-v1";
 let historyEditTarget = null;
 let playerSelectTarget = null;
@@ -3047,6 +3019,42 @@ function validateBackupState(candidate) {
     return `現在試合: ${activeError}`;
   }
   return "";
+}
+
+const initialGameDate = stateLoadedFromStorage ? null : getLocalDateString();
+state.gameMeta = normalizeGameMeta(state.gameMeta, initialGameDate);
+state.activeGameId = state.gameMeta.id;
+const rawSavedGames = Array.isArray(state.savedGames) ? state.savedGames : [];
+// 履歴は表示・日次集計でsnapshotを直接参照するため、上限内へ絞ってから1件ずつ検証する。
+const savedGamesToValidate = rawSavedGames.slice(0, MAX_SAVED_GAMES);
+let invalidSavedGames = rawSavedGames.length > MAX_SAVED_GAMES;
+const validatedSavedGames = [];
+const normalizedSavedGames = savedGamesToValidate.map((game) => ({
+  id: game && typeof game.id === "string" ? game.id.slice(0, 64) : "",
+  meta: normalizeGameMeta(game?.meta, null),
+  snapshot: game?.snapshot && typeof game.snapshot === "object"
+    ? game.snapshot
+    : null
+}));
+if (!validateBackupState({ ...state, savedGames: normalizedSavedGames })) {
+  validatedSavedGames.push(...normalizedSavedGames);
+} else {
+  const loadedGameIds = new Set();
+  normalizedSavedGames.forEach((normalized) => {
+    if (!normalized.id || !validatePlainObject(normalized.snapshot) ||
+        loadedGameIds.has(normalized.id) ||
+        validateBackupState({ ...state, savedGames: [normalized] })) {
+      invalidSavedGames = true;
+      return;
+    }
+    loadedGameIds.add(normalized.id);
+    validatedSavedGames.push(normalized);
+  });
+}
+state.savedGames = validatedSavedGames;
+if (invalidSavedGames || state.savedGames.length !== rawSavedGames.length) {
+  stateNeedsMigration = true;
+  stateDataWarning = "一部の試合履歴を読み込めませんでした。バックアップを確認してください。";
 }
 
 function commitStateCandidate(candidate) {

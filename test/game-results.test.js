@@ -697,6 +697,62 @@ test("最小構造や不正なactive/saved snapshotを復元せず既存デー�
   assert.equal(harness.storage.value, storageBefore);
 });
 
+test("起動時は不正な保存済みsnapshotを除外し、正常な履歴を維持する", () => {
+  const source = createCounterHarness();
+  const base = fullBackupState(source);
+  const snapshot = clone(source.api.captureGameSnapshot(source.api.getState()));
+  const saved = {
+    ...base,
+    savedGames: [
+      {
+        id: "saved-valid",
+        meta: { ...clone(base.gameMeta), id: "saved-valid", status: "saved" },
+        snapshot
+      },
+      {
+        id: "saved-invalid",
+        meta: { ...clone(base.gameMeta), id: "saved-invalid", status: "saved" },
+        snapshot: { ...snapshot, inningsA: [null] }
+      }
+    ]
+  };
+
+  const harness = createCounterHarness(saved);
+  assert.deepEqual(
+    clone(harness.api.getState().savedGames.map((game) => game.id)),
+    ["saved-valid"]
+  );
+  assert.deepEqual(
+    JSON.parse(harness.storage.value).savedGames.map((game) => game.id),
+    ["saved-valid"]
+  );
+  assert.doesNotThrow(() => {
+    harness.element("gameHistoryButton").emit("click");
+    const buttons = harness.element("gameHistoryList").children[0]
+      .findAll((child) => child.tagName === "BUTTON");
+    buttons[0].emit("click");
+  });
+});
+
+test("起動時の保存済み試合はMAX_SAVED_GAMES件を超えて読み込まない", () => {
+  const source = createCounterHarness();
+  const base = fullBackupState(source);
+  const snapshot = clone(source.api.captureGameSnapshot(source.api.getState()));
+  const saved = {
+    ...base,
+    savedGames: Array.from({ length: 101 }, (_, index) => ({
+      id: `saved-${index + 1}`,
+      meta: { ...clone(base.gameMeta), id: `saved-${index + 1}`, status: "saved" },
+      snapshot: clone(snapshot)
+    }))
+  };
+
+  const harness = createCounterHarness(saved);
+  assert.equal(harness.api.getState().savedGames.length, 100);
+  assert.equal(harness.api.getState().savedGames[99].id, "saved-100");
+  assert.equal(JSON.parse(harness.storage.value).savedGames.length, 100);
+});
+
 test("バックアップ検証は危険な回数・配列不整合・参照不整合をimport前に拒否する", () => {
   const harness = createCounterHarness();
   const valid = fullBackupState(harness);
